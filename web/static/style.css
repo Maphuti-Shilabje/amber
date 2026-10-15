@@ -32,6 +32,7 @@
     /* Category dots — desaturated, used only as 6px indicators, never fills. */
     --dot-command: #8fbf9f;
     --dot-bookmark: #8fa8c4;
+    --dot-snippet: #e5c07b;
     --dot-highlight: #f5a623;
     --dot-ai_chat: #b0a0c4;
     --dot-note: #7a7873;
@@ -514,6 +515,10 @@ body {
     background: var(--dot-bookmark);
 }
 
+.type-snippet::before {
+    background: var(--dot-snippet);
+}
+
 .type-highlight::before {
     background: var(--dot-highlight);
 }
@@ -862,6 +867,140 @@ input:focus, select:focus, textarea:focus {
     justify-content: flex-end;
     gap: 10px;
     margin-top: 8px;
+}
+
+/* -----------------------------------------------------------------------------
+   Smart Quick Ingest Modal Styles
+   ----------------------------------------------------------------------------- */
+.modal-title-area {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.modal-subtitle {
+    font-size: 11px;
+    color: var(--text-dim);
+}
+
+.smart-input-wrapper textarea {
+    width: 100%;
+    min-height: 95px;
+    background: #0b0c10;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: #ffffff;
+    resize: vertical;
+}
+
+.smart-input-wrapper textarea:focus {
+    border-color: rgba(245, 166, 35, 0.65);
+    box-shadow: 0 0 16px -2px rgba(245, 166, 35, 0.25);
+    background: #0f1014;
+}
+
+.smart-detect-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.detect-pill-container {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.detect-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.type-selector-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 2px 8px;
+}
+
+.type-dropdown-clean {
+    background: transparent !important;
+    border: none !important;
+    color: #ffc25c !important;
+    font-family: var(--font-mono) !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    padding: 0 !important;
+    cursor: pointer;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.smart-title-wrapper {
+    flex: 1;
+}
+
+.input-title-clean {
+    width: 100%;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    padding: 5px 8px !important;
+    transition: all 0.15s ease;
+}
+
+.input-title-clean:hover {
+    border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.input-title-clean:focus {
+    border-color: var(--border-hover) !important;
+    background: rgba(255, 255, 255, 0.04) !important;
+    color: #ffffff;
+    box-shadow: none !important;
+}
+
+.extra-fields-accordion {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.btn-toggle-extra {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 0;
+    text-align: left;
+    transition: color 0.15s ease;
+}
+
+.btn-toggle-extra:hover {
+    color: var(--accent);
+}
+
+.extra-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .hidden {

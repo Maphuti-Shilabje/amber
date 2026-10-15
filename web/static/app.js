@@ -25,6 +25,98 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnCancelIngest = document.getElementById("btn-cancel-ingest");
     const modalIngest = document.getElementById("modal-ingest");
     const formIngest = document.getElementById("form-ingest");
+    const inputPayload = document.getElementById("input-payload");
+    const inputType = document.getElementById("input-type");
+    const detectedTypeDot = document.getElementById("detected-type-dot");
+    const inputTitle = document.getElementById("input-title");
+    const btnToggleExtra = document.getElementById("btn-toggle-extra");
+    const extraFields = document.getElementById("extra-fields");
+    const inputUrl = document.getElementById("input-url");
+    const inputNotes = document.getElementById("input-notes");
+    const inputTags = document.getElementById("input-tags");
+    const inputContext = document.getElementById("input-context");
+    const btnSubmitIngest = document.getElementById("btn-submit-ingest");
+
+    const typeColors = {
+        command: "var(--dot-command)",
+        bookmark: "var(--dot-bookmark)",
+        snippet: "var(--dot-snippet)",
+        highlight: "var(--dot-highlight)",
+        note: "var(--dot-note)",
+        ai_chat: "var(--dot-ai_chat)"
+    };
+
+    let titleManuallyEdited = false;
+
+    function detectItemType(text) {
+        const trimmed = text.trim();
+        if (!trimmed) return "command";
+        if (/^https?:\/\//i.test(trimmed)) return "bookmark";
+        const firstWord = trimmed.split(/\s+/)[0].toLowerCase();
+        const commandPrefixes = new Set([
+            "docker", "git", "sudo", "python", "python3", "pip", "pipx", "npm", "npx",
+            "cargo", "curl", "wget", "tar", "cat", "echo", "systemctl", "ssh", "grep",
+            "apt", "apt-get", "service", "journalctl", "chmod", "chown", "pkill", "kill",
+            "amber", "amber-server", "ls", "cd", "mkdir", "rm", "cp", "mv", "touch"
+        ]);
+        if (commandPrefixes.has(firstWord) || trimmed.includes(" | ") || trimmed.includes(" && ") || /^\.\/|^\$|^\~\//.test(trimmed)) {
+            return "command";
+        }
+        if (trimmed.includes("\n") && /(def |import |const |let |function|class |SELECT |CREATE )/i.test(trimmed)) {
+            return "snippet";
+        }
+        if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith('“') && trimmed.endsWith('”'))) {
+            return "highlight";
+        }
+        return "note";
+    }
+
+    function autoDeriveTitle(text, type) {
+        const trimmed = text.trim();
+        if (!trimmed) return "";
+        if (type === "bookmark") {
+            try {
+                const url = new URL(trimmed);
+                const host = url.hostname.replace(/^www\./, "");
+                const parts = url.pathname.replace(/\/$/, "").split("/").filter(Boolean);
+                const last = parts.length > 0 ? parts[parts.length - 1] : "";
+                return last ? `${host}: ${decodeURIComponent(last)}` : host;
+            } catch (_) {
+                return trimmed.slice(0, 50);
+            }
+        }
+        const firstLine = trimmed.split("\n")[0].slice(0, 60);
+        return firstLine || "Untitled";
+    }
+
+    function updateLiveDetection() {
+        if (!inputPayload) return;
+        const text = inputPayload.value;
+        const detected = detectItemType(text);
+        const effectiveType = inputType.value === "auto" ? detected : inputType.value;
+
+        if (detectedTypeDot) {
+            detectedTypeDot.style.backgroundColor = typeColors[effectiveType] || "var(--dot-command)";
+            detectedTypeDot.style.boxShadow = `0 0 8px ${typeColors[effectiveType] || "var(--dot-command)"}`;
+        }
+
+        const autoOption = inputType.querySelector('option[value="auto"]');
+        if (autoOption) {
+            autoOption.textContent = text.trim() ? `Auto (${detected})` : "Auto-Detect";
+        }
+
+        if (!titleManuallyEdited && inputTitle) {
+            if (text.trim()) {
+                inputTitle.value = autoDeriveTitle(text, effectiveType);
+            } else {
+                inputTitle.value = "";
+            }
+        }
+
+        if (inputUrl && detected === "bookmark" && !inputUrl.value) {
+            inputUrl.value = text.trim();
+        }
+    }
 
     // State
     let currentQuery = "";
@@ -99,6 +191,15 @@ document.addEventListener("DOMContentLoaded", () => {
             searchInput.select();
         }
 
+        // Open quick ingest with 'i'
+        if ((e.key === "i" || e.key === "I") && 
+            document.activeElement !== searchInput && 
+            modalIngest.classList.contains("hidden") && 
+            !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+            e.preventDefault();
+            openModal();
+        }
+
         // Clear or close modal with Esc
         if (e.key === "Escape") {
             if (!modalIngest.classList.contains("hidden")) {
@@ -145,18 +246,67 @@ document.addEventListener("DOMContentLoaded", () => {
     btnCloseModal.addEventListener("click", closeModal);
     btnCancelIngest.addEventListener("click", closeModal);
 
+    modalIngest.addEventListener("click", (e) => {
+        if (e.target === modalIngest) {
+            closeModal();
+        }
+    });
+
+    if (inputPayload) {
+        inputPayload.addEventListener("input", updateLiveDetection);
+        inputPayload.addEventListener("keydown", (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                e.preventDefault();
+                formIngest.requestSubmit();
+            } else if (e.key === "Enter" && !e.shiftKey && !inputPayload.value.includes("\n")) {
+                e.preventDefault();
+                formIngest.requestSubmit();
+            }
+        });
+    }
+
+    if (inputType) {
+        inputType.addEventListener("change", updateLiveDetection);
+    }
+
+    if (inputTitle) {
+        inputTitle.addEventListener("input", () => {
+            titleManuallyEdited = inputTitle.value.trim().length > 0;
+        });
+    }
+
+    if (btnToggleExtra && extraFields) {
+        btnToggleExtra.addEventListener("click", () => {
+            const isHidden = extraFields.classList.toggle("hidden");
+            btnToggleExtra.textContent = isHidden 
+                ? "+ Add tags, notes, or context (optional)" 
+                : "− Hide additional options";
+        });
+    }
+
     formIngest.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const payloadText = inputPayload ? inputPayload.value.trim() : "";
+        if (!payloadText) return;
+
+        const chosenType = inputType.value === "auto" ? null : inputType.value;
+        const chosenTitle = inputTitle.value.trim() || null;
+
         const payloadData = {
-            type: document.getElementById("input-type").value,
-            title: document.getElementById("input-title").value.trim(),
-            payload: document.getElementById("input-payload").value.trim(),
-            source_url: document.getElementById("input-url").value.trim() || null,
-            notes: document.getElementById("input-notes").value.trim() || null,
-            tags: document.getElementById("input-tags").value.trim() || null,
-            context: document.getElementById("input-context").value.trim() || null,
+            type: chosenType,
+            title: chosenTitle,
+            payload: payloadText,
+            source_url: (inputUrl && inputUrl.value.trim()) || null,
+            notes: (inputNotes && inputNotes.value.trim()) || null,
+            tags: (inputTags && inputTags.value.trim()) || null,
+            context: (inputContext && inputContext.value.trim()) || null,
             auto_scrape: true
         };
+
+        if (btnSubmitIngest) {
+            btnSubmitIngest.disabled = true;
+            btnSubmitIngest.innerHTML = `Preserving...`;
+        }
 
         try {
             const res = await fetch("/api/ingest", {
@@ -165,17 +315,28 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: JSON.stringify(payloadData)
             });
             if (res.ok) {
-                showToast("Item saved to memory");
+                const data = await res.json();
+                showToast(`Preserved: ${data.title || 'Saved to memory'}`);
                 closeModal();
                 formIngest.reset();
+                titleManuallyEdited = false;
                 fetchStats();
-                loadRecentItems();
+                if (currentQuery.length > 0) {
+                    performSearch(currentQuery, currentFilter);
+                } else {
+                    loadRecentItems();
+                }
             } else {
-                showToast("Failed to save item");
+                showToast("Failed to preserve item");
             }
         } catch (err) {
             console.error("Ingest error:", err);
             showToast("Error connecting to daemon");
+        } finally {
+            if (btnSubmitIngest) {
+                btnSubmitIngest.disabled = false;
+                btnSubmitIngest.innerHTML = `Preserve <span class="action-keycap">↵</span>`;
+            }
         }
     });
 
@@ -499,7 +660,17 @@ document.addEventListener("DOMContentLoaded", () => {
     function openModal() {
         lastFocusedBeforeModal = document.activeElement;
         modalIngest.classList.remove("hidden");
-        document.getElementById("input-title").focus();
+        titleManuallyEdited = false;
+        if (extraFields) {
+            extraFields.classList.add("hidden");
+            if (btnToggleExtra) {
+                btnToggleExtra.textContent = "+ Add tags, notes, or context (optional)";
+            }
+        }
+        if (inputPayload) {
+            inputPayload.focus();
+        }
+        updateLiveDetection();
         modalIngest.addEventListener("keydown", trapModalFocus);
     }
 

@@ -65,8 +65,8 @@ app.add_middleware(
 # Pydantic Request & Response Models
 class IngestRequest(BaseModel):
     id: Optional[str] = None
-    type: str = Field(..., description="command | snippet | bookmark | highlight | ai_chat | note")
-    title: str = Field(..., description="Title or summary")
+    type: Optional[str] = Field(None, description="command | snippet | bookmark | highlight | ai_chat | note")
+    title: Optional[str] = Field(None, description="Title or summary (auto-generated if omitted)")
     payload: str = Field(..., description="Actionable command, code snippet, or clipped quote")
     context: Optional[str] = Field(None, description="Directory, environment, OS, or tags")
     source_url: Optional[str] = Field(None, description="Original source link")
@@ -127,17 +127,59 @@ def process_and_index_item(item_id: str, payload_text: str, auto_scrape: bool, s
         logger.error(f"Error processing background index for {item_id}: {e}")
 
 
+def infer_item_type(payload: str) -> str:
+    trimmed = payload.strip()
+    if trimmed.startswith(("http://", "https://")):
+        return "bookmark"
+    first_word = trimmed.split()[0].lower() if trimmed.split() else ""
+    command_prefixes = {
+        "docker", "git", "sudo", "python", "python3", "pip", "pipx", "npm", "npx",
+        "cargo", "curl", "wget", "tar", "cat", "echo", "systemctl", "ssh", "grep",
+        "apt", "apt-get", "service", "journalctl", "chmod", "chown", "pkill", "kill",
+        "amber", "amber-server", "ls", "cd", "mkdir", "rm", "cp", "mv", "touch"
+    }
+    if first_word in command_prefixes or " | " in trimmed or " && " in trimmed or trimmed.startswith(("./", "$", "~/")):
+        return "command"
+    if "\n" in trimmed and any(kw in trimmed for kw in ("def ", "import ", "const ", "let ", "function", "class ", "SELECT ", "CREATE ")):
+        return "snippet"
+    if (trimmed.startswith('"') and trimmed.endswith('"')) or (trimmed.startswith('“') and trimmed.endswith('”')):
+        return "highlight"
+    return "note"
+
+
+def auto_derive_title(payload: str, item_type: str) -> str:
+    trimmed = payload.strip()
+    if item_type == "bookmark":
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(trimmed)
+            domain = parsed.netloc or parsed.path
+            path_part = parsed.path.strip("/").split("/")[-1] if parsed.path.strip("/") else ""
+            if path_part:
+                return f"{domain}: {path_part}"
+            return domain or "Web Bookmark"
+        except Exception:
+            return trimmed[:50]
+    first_line = trimmed.splitlines()[0][:60]
+    return first_line or "Untitled"
+
+
 @app.post("/api/ingest")
 async def ingest_item(req: IngestRequest, background_tasks: BackgroundTasks):
     item_id = req.id or str(uuid.uuid4())
-    
+    item_type = req.type or infer_item_type(req.payload)
+    title = req.title or auto_derive_title(req.payload, item_type)
+    source_url = req.source_url
+    if not source_url and item_type == "bookmark" and req.payload.strip().startswith(("http://", "https://")):
+        source_url = req.payload.strip()
+
     upsert_item(
         item_id=item_id,
-        item_type=req.type,
-        title=req.title,
+        item_type=item_type,
+        title=title,
         payload=req.payload,
         context=req.context,
-        source_url=req.source_url,
+        source_url=source_url,
         notes=req.notes,
         tags=req.tags,
         raw_content=req.raw_content,
@@ -149,10 +191,10 @@ async def ingest_item(req: IngestRequest, background_tasks: BackgroundTasks):
         item_id=item_id,
         payload_text=req.payload,
         auto_scrape=req.auto_scrape if req.auto_scrape is not None else True,
-        source_url=req.source_url
+        source_url=source_url
     )
     
-    return {"status": "ok", "id": item_id, "message": "Item ingested and queued for indexing"}
+    return {"status": "ok", "id": item_id, "type": item_type, "title": title, "message": "Item ingested and queued for indexing"}
 
 
 @app.get("/api/search")

@@ -146,3 +146,44 @@ def test_export_and_import_api():
     ids = [i["id"] for i in data2["items"]]
     assert "imported-1" in ids
 
+
+def test_smart_ingest_auto_inference():
+    client = TestClient(app)
+    
+    # 1. URL / Bookmark auto-detection
+    url_res = client.post("/api/ingest", json={
+        "payload": "https://news.ycombinator.com/item?id=12345"
+    })
+    assert url_res.status_code == 200
+    url_data = url_res.json()
+    assert url_data["type"] == "bookmark"
+    assert "news.ycombinator.com" in url_data["title"]
+    item = get_item(url_data["id"])
+    assert item["type"] == "bookmark"
+    assert item["source_url"] == "https://news.ycombinator.com/item?id=12345"
+
+    # 2. CLI Command auto-detection
+    cmd_res = client.post("/api/ingest", json={
+        "payload": "docker system prune -a --volumes -f"
+    })
+    assert cmd_res.status_code == 200
+    cmd_data = cmd_res.json()
+    assert cmd_data["type"] == "command"
+    assert "docker system prune" in cmd_data["title"]
+
+    # 3. Code Snippet auto-detection
+    snippet_code = "def process_stream(data):\n    return [x.strip() for x in data]"
+    snippet_res = client.post("/api/ingest", json={
+        "payload": snippet_code
+    })
+    assert snippet_res.status_code == 200
+    assert snippet_res.json()["type"] == "snippet"
+
+    # 4. Highlight / Quote auto-detection
+    quote_res = client.post("/api/ingest", json={
+        "payload": '"Simplicity is prerequisite for reliability."'
+    })
+    assert quote_res.status_code == 200
+    assert quote_res.json()["type"] == "highlight"
+
+

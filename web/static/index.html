@@ -85,59 +85,78 @@
         <!-- Toast Notification -->
         <div id="toast" class="toast hidden">Copied to clipboard</div>
 
-        <!-- Ingest Modal -->
+        <!-- Smart Quick Ingest Modal -->
         <div id="modal-ingest" class="modal-overlay hidden">
-            <div class="modal-card">
+            <div class="modal-card smart-ingest-card">
                 <div class="modal-header">
-                    <h3>Ingest New Memory</h3>
+                    <div class="modal-title-area">
+                        <h3>Preserve in Amber</h3>
+                        <span class="modal-subtitle">Paste any command, URL, quote, or note</span>
+                    </div>
                     <button id="btn-close-modal" class="btn-close">×</button>
                 </div>
                 <form id="form-ingest" class="modal-form">
-                    <div class="form-group">
-                        <label for="input-type">Type</label>
-                        <select id="input-type" required>
-                            <option value="command">Command (CLI / Script)</option>
-                            <option value="bookmark">Bookmark (URL)</option>
-                            <option value="highlight">Highlight (Quote)</option>
-                            <option value="ai_chat">AI Chat / Process</option>
-                            <option value="note">Note / Scratchpad</option>
-                        </select>
+                    <div class="smart-input-wrapper">
+                        <textarea 
+                            id="input-payload" 
+                            rows="4" 
+                            placeholder="Paste command, URL, quote, or note... (Press ↵ or Ctrl+↵ to save)" 
+                            required
+                            autofocus
+                        ></textarea>
                     </div>
 
-                    <div class="form-group">
-                        <label for="input-title">Title / Summary</label>
-                        <input type="text" id="input-title" placeholder="e.g. Docker complete cleanup" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="input-payload">Payload (Command, Code, or Quote)</label>
-                        <textarea id="input-payload" rows="3" placeholder="e.g. docker system prune -a --volumes -f" required></textarea>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="input-url">Source URL (Optional)</label>
-                        <input type="url" id="input-url" placeholder="https://...">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="input-notes">Notes / Explanation</label>
-                        <textarea id="input-notes" rows="2" placeholder="Why this works, quirks, or edge cases"></textarea>
-                    </div>
-
-                    <div class="form-row">
-                        <div class="form-group flex-1">
-                            <label for="input-tags">Tags (Comma separated)</label>
-                            <input type="text" id="input-tags" placeholder="docker, devops, cleanup">
+                    <!-- Auto-Detection Bar -->
+                    <div class="smart-detect-bar">
+                        <div class="detect-pill-container">
+                            <span class="detect-label">Type:</span>
+                            <div class="type-selector-pill">
+                                <span id="detected-type-dot" class="status-dot"></span>
+                                <select id="input-type" class="type-dropdown-clean">
+                                    <option value="auto">Auto-Detect</option>
+                                    <option value="command">Command</option>
+                                    <option value="bookmark">Bookmark</option>
+                                    <option value="snippet">Snippet</option>
+                                    <option value="highlight">Highlight</option>
+                                    <option value="note">Note</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="form-group flex-1">
-                            <label for="input-context">Context</label>
-                            <input type="text" id="input-context" placeholder="Ubuntu 24.04, Bash">
+
+                        <!-- Auto-derived editable title -->
+                        <div class="smart-title-wrapper">
+                            <input type="text" id="input-title" class="input-title-clean" placeholder="Title (auto-generated)">
+                        </div>
+                    </div>
+
+                    <!-- Optional Progressive Disclosure for Extra Fields -->
+                    <div class="extra-fields-accordion">
+                        <button type="button" id="btn-toggle-extra" class="btn-toggle-extra">+ Add tags, notes, or context (optional)</button>
+                        <div id="extra-fields" class="extra-fields hidden">
+                            <div class="form-group">
+                                <label for="input-url">Source URL</label>
+                                <input type="url" id="input-url" placeholder="https://... (auto-filled if URL pasted above)">
+                            </div>
+                            <div class="form-group">
+                                <label for="input-notes">Notes / Explanation</label>
+                                <textarea id="input-notes" rows="2" placeholder="Why this works, quirks, or edge cases"></textarea>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group flex-1">
+                                    <label for="input-tags">Tags</label>
+                                    <input type="text" id="input-tags" placeholder="docker, devops">
+                                </div>
+                                <div class="form-group flex-1">
+                                    <label for="input-context">Context</label>
+                                    <input type="text" id="input-context" placeholder="Ubuntu, Bash">
+                                </div>
+                            </div>
                         </div>
                     </div>
 
                     <div class="modal-actions">
                         <button type="button" id="btn-cancel-ingest" class="btn btn-secondary">Cancel</button>
-                        <button type="submit" class="btn btn-primary">Save to Memory</button>
+                        <button type="submit" id="btn-submit-ingest" class="btn btn-primary">Preserve <span class="action-keycap">↵</span></button>
                     </div>
                 </form>
             </div>
