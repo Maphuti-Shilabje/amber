@@ -3,6 +3,11 @@
   <br />
   <h1 align="center">Amber</h1>
   <p align="center"><strong>Personal local-first memory vault, command preservation, and knowledge retrieval hub.</strong></p>
+  <p align="center">
+    <a href="https://addons.mozilla.org/en-US/firefox/addon/amber-personal-memory-capture/"><img src="https://img.shields.io/badge/Firefox-Amber_Capture-orange?logo=firefox-browser&logoColor=white" alt="Firefox Add-on" /></a>
+    <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License" />
+    <img src="https://img.shields.io/badge/local--first-100%25-brightgreen.svg" alt="Local First" />
+  </p>
 </p>
 
 ---
@@ -162,16 +167,16 @@ Open **`http://127.0.0.1:7474`** in your browser.
 
 ## Browser Extension Setup
 
-Available for Chromium browsers (Chrome, Brave, Edge) and Mozilla Firefox.
+Ambient capture extension with universal hotkey (`Alt+S`) for Firefox and Chromium.
 
-### Chromium Installation:
+### Mozilla Firefox:
+* **One-Click Install:** **[Install from Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/amber-personal-memory-capture/)**
+* **Manual / Offline:** Open `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on...** -> select `extension/manifest.json`.
+
+### Chromium Browsers (Chrome, Brave, Edge):
 1. Open your browser extension manager (`chrome://extensions`, `edge://extensions`, or `brave://extensions`).
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select the `extension/` directory in this repository.
-
-### Firefox Installation:
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on...** and select `extension/manifest.json`.
 
 ### Universal Hotkey & Usage:
 * **Highlight text on any webpage** $\rightarrow$ press **`Alt+S`** to preserve the exact quote.
