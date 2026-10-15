@@ -249,6 +249,28 @@ async def touch_item_by_id(item_id: str):
     return {"success": True, "id": item_id}
 
 
+@app.post("/api/items/{item_id}/scrape")
+async def trigger_scrape_item(item_id: str, background_tasks: BackgroundTasks):
+    item = get_item(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    source_url = item.get("source_url")
+    if not source_url and item.get("payload", "").startswith(("http://", "https://")):
+        source_url = item["payload"].strip()
+    
+    if not source_url:
+        raise HTTPException(status_code=400, detail="Item has no valid source URL to scrape")
+    
+    background_tasks.add_task(
+        process_and_index_item,
+        item_id=item_id,
+        payload_text=item["payload"],
+        auto_scrape=True,
+        source_url=source_url
+    )
+    return {"status": "ok", "id": item_id, "message": "Scrape task enqueued"}
+
+
 @app.get("/api/stats")
 async def get_stats():
     with get_db() as conn:

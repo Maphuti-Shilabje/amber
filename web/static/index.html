@@ -161,6 +161,43 @@
                 </form>
             </div>
         </div>
+
+        <!-- Offline Reader View Modal -->
+        <div id="modal-reader" class="modal-overlay hidden">
+            <div class="reader-container">
+                <div class="reader-toolbar">
+                    <div class="reader-toolbar-left">
+                        <span class="reader-badge">Offline Cache</span>
+                        <span id="reader-stats" class="reader-meta-item"></span>
+                    </div>
+                    <div class="reader-toolbar-right">
+                        <button type="button" id="btn-reader-copy" class="btn-reader-action" title="Copy article text">Copy</button>
+                        <a id="btn-reader-visit" href="#" target="_blank" class="btn-reader-action" title="Open original web URL">Original ↗</a>
+                        <button type="button" id="btn-reader-close" class="btn-close" title="Close reader (Esc)">×</button>
+                    </div>
+                </div>
+
+                <div class="reader-body">
+                    <header class="reader-article-header">
+                        <h1 id="reader-title" class="reader-title"></h1>
+                        <div class="reader-origin">
+                            <a id="reader-domain" class="reader-domain" href="#" target="_blank"></a>
+                            <span class="dim reader-origin-sep">·</span>
+                            <span id="reader-date" class="reader-date"></span>
+                        </div>
+                    </header>
+
+                    <div id="reader-content" class="reader-content">
+                        <!-- Parsed article content injected via JS -->
+                    </div>
+
+                    <div id="reader-empty" class="reader-empty hidden">
+                        <p class="reader-empty-msg">No offline text cached for this item yet.</p>
+                        <button type="button" id="btn-reader-scrape" class="btn btn-primary">Fetch Offline Content Now</button>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="/static/highlighter.js"></script>

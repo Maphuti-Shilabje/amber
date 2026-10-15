@@ -37,6 +37,21 @@ document.addEventListener("DOMContentLoaded", () => {
     const inputContext = document.getElementById("input-context");
     const btnSubmitIngest = document.getElementById("btn-submit-ingest");
 
+    // Reader modal elements
+    const modalReader = document.getElementById("modal-reader");
+    const readerTitle = document.getElementById("reader-title");
+    const readerDomain = document.getElementById("reader-domain");
+    const readerDate = document.getElementById("reader-date");
+    const readerStats = document.getElementById("reader-stats");
+    const readerContent = document.getElementById("reader-content");
+    const readerEmpty = document.getElementById("reader-empty");
+    const btnReaderClose = document.getElementById("btn-reader-close");
+    const btnReaderCopy = document.getElementById("btn-reader-copy");
+    const btnReaderVisit = document.getElementById("btn-reader-visit");
+    const btnReaderScrape = document.getElementById("btn-reader-scrape");
+
+    let currentReaderItem = null;
+
     const typeColors = {
         command: "var(--dot-command)",
         bookmark: "var(--dot-bookmark)",
@@ -195,14 +210,29 @@ document.addEventListener("DOMContentLoaded", () => {
         if ((e.key === "i" || e.key === "I") && 
             document.activeElement !== searchInput && 
             modalIngest.classList.contains("hidden") && 
+            (!modalReader || modalReader.classList.contains("hidden")) &&
             !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
             e.preventDefault();
             openModal();
         }
 
+        // Open Reader view with 'r' when item selected in results
+        if ((e.key === "r" || e.key === "R") &&
+            document.activeElement !== searchInput && 
+            modalIngest.classList.contains("hidden") && 
+            (!modalReader || modalReader.classList.contains("hidden")) &&
+            !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+            if (selectedIndex >= 0 && selectedIndex < currentResults.length) {
+                e.preventDefault();
+                openReader(currentResults[selectedIndex]);
+            }
+        }
+
         // Clear or close modal with Esc
         if (e.key === "Escape") {
-            if (!modalIngest.classList.contains("hidden")) {
+            if (modalReader && !modalReader.classList.contains("hidden")) {
+                closeReader();
+            } else if (!modalIngest.classList.contains("hidden")) {
                 closeModal();
             } else if (searchInput.value) {
                 searchInput.value = "";
@@ -455,14 +485,23 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
 
+            const hasOfflineContent = item.raw_content && item.raw_content.trim().length > 0;
+            const canRead = hasOfflineContent || item.type === "bookmark" || item.type === "note" || item.type === "highlight";
+
             let actionButtons = "";
             if (isHero) {
+                if (canRead && (item.type === "bookmark" || hasOfflineContent)) {
+                    actionButtons += `<button class="btn-card-action btn-reader btn-reader-pill" data-id="${item.id}">Reader</button>`;
+                }
                 if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
-                    actionButtons = `<button class="btn-card-action btn-hero-action btn-copy" data-id="${item.id}">Copy <span class="action-keycap">↵</span></button>`;
+                    actionButtons += `<button class="btn-card-action btn-hero-action btn-copy" data-id="${item.id}">Copy <span class="action-keycap">↵</span></button>`;
                 } else if (item.source_url) {
-                    actionButtons = `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-hero-action btn-visit" data-id="${item.id}">Visit <span class="action-keycap">↵</span></a>`;
+                    actionButtons += `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-hero-action btn-visit" data-id="${item.id}">Visit <span class="action-keycap">↵</span></a>`;
                 }
             } else {
+                if (canRead && (item.type === "bookmark" || hasOfflineContent)) {
+                    actionButtons += `<button class="btn-card-action btn-reader" data-id="${item.id}">Reader</button>`;
+                }
                 if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
                     actionButtons += `<button class="btn-card-action btn-copy" data-id="${item.id}">Copy ↵</button>`;
                 }
@@ -500,6 +539,14 @@ document.addEventListener("DOMContentLoaded", () => {
             `;
 
             // Action button bindings
+            const readerBtn = card.querySelector(".btn-reader");
+            if (readerBtn) {
+                readerBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    openReader(item);
+                });
+            }
+
             const copyBtn = card.querySelector(".btn-copy");
             if (copyBtn) {
                 copyBtn.addEventListener("click", (e) => {
@@ -681,6 +728,248 @@ document.addEventListener("DOMContentLoaded", () => {
             lastFocusedBeforeModal.focus();
             lastFocusedBeforeModal = null;
         }
+    }
+
+    function getReadingTime(text) {
+        if (!text) return { words: 0, timeStr: "0 min read" };
+        const words = text.trim().split(/\s+/).filter(Boolean).length;
+        const minutes = Math.max(1, Math.round(words / 200));
+        return {
+            words,
+            timeStr: `~${minutes} min read · ${words.toLocaleString()} words`
+        };
+    }
+
+    function formatInline(str) {
+        let safe = escapeHtml(str);
+        safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+        safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        return safe;
+    }
+
+    function renderArticleContent(rawText) {
+        if (!rawText) return "";
+        const lines = rawText.split("\n");
+        let html = "";
+        let inCodeBlock = false;
+        let codeBuffer = [];
+        let inList = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+
+            if (line.trim().startsWith("```")) {
+                if (inCodeBlock) {
+                    html += `<pre><code>${escapeHtml(codeBuffer.join("\n"))}</code></pre>`;
+                    codeBuffer = [];
+                    inCodeBlock = false;
+                } else {
+                    if (inList) { html += "</ul>"; inList = false; }
+                    inCodeBlock = true;
+                }
+                continue;
+            }
+
+            if (inCodeBlock) {
+                codeBuffer.push(line);
+                continue;
+            }
+
+            const trimmed = line.trim();
+
+            if (!trimmed) {
+                if (inList) { html += "</ul>"; inList = false; }
+                continue;
+            }
+
+            if (trimmed.startsWith("### ")) {
+                if (inList) { html += "</ul>"; inList = false; }
+                html += `<h3>${formatInline(trimmed.slice(4))}</h3>`;
+            } else if (trimmed.startsWith("## ")) {
+                if (inList) { html += "</ul>"; inList = false; }
+                html += `<h2>${formatInline(trimmed.slice(3))}</h2>`;
+            } else if (trimmed.startsWith("# ")) {
+                if (inList) { html += "</ul>"; inList = false; }
+                html += `<h2>${formatInline(trimmed.slice(2))}</h2>`;
+            } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || /^\d+\.\s/.test(trimmed)) {
+                if (!inList) { html += "<ul>"; inList = true; }
+                const itemText = trimmed.replace(/^[-*]\s+|\d+\.\s+/, "");
+                html += `<li>${formatInline(itemText)}</li>`;
+            } else if (trimmed.startsWith("> ")) {
+                if (inList) { html += "</ul>"; inList = false; }
+                html += `<blockquote>${formatInline(trimmed.slice(2))}</blockquote>`;
+            } else {
+                if (inList) { html += "</ul>"; inList = false; }
+                html += `<p>${formatInline(line)}</p>`;
+            }
+        }
+
+        if (inCodeBlock) {
+            html += `<pre><code>${escapeHtml(codeBuffer.join("\n"))}</code></pre>`;
+        }
+        if (inList) {
+            html += "</ul>";
+        }
+
+        return html;
+    }
+
+    function trapReaderFocus(e) {
+        if (e.key !== "Tab" || !modalReader) return;
+        const focusable = Array.from(
+            modalReader.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+        ).filter(el => !el.disabled && el.offsetParent !== null);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+        }
+    }
+
+    function openReader(item) {
+        if (!item || !modalReader) return;
+        currentReaderItem = item;
+        lastFocusedBeforeModal = document.activeElement;
+
+        readerTitle.textContent = item.title || "Untitled";
+
+        const originSep = modalReader.querySelector(".reader-origin-sep");
+
+        if (item.source_url) {
+            try {
+                const host = new URL(item.source_url).hostname.replace(/^www\./, "");
+                readerDomain.textContent = host;
+                readerDomain.href = item.source_url;
+                readerDomain.classList.remove("hidden");
+                if (originSep) originSep.classList.remove("hidden");
+            } catch (_) {
+                readerDomain.textContent = item.source_url;
+                readerDomain.href = item.source_url;
+                readerDomain.classList.remove("hidden");
+            }
+            if (btnReaderVisit) {
+                btnReaderVisit.href = item.source_url;
+                btnReaderVisit.classList.remove("hidden");
+            }
+        } else {
+            readerDomain.classList.add("hidden");
+            if (originSep) originSep.classList.add("hidden");
+            if (btnReaderVisit) btnReaderVisit.classList.add("hidden");
+        }
+
+        const dateVal = item.created_at ? new Date(item.created_at) : new Date();
+        readerDate.textContent = `Saved ${dateVal.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+
+        const textToDisplay = item.raw_content || (item.type !== "bookmark" ? item.payload : "");
+
+        if (textToDisplay && textToDisplay.trim().length > 0) {
+            readerContent.innerHTML = renderArticleContent(textToDisplay);
+            readerStats.textContent = getReadingTime(textToDisplay).timeStr;
+            readerContent.classList.remove("hidden");
+            readerEmpty.classList.add("hidden");
+        } else if (item.source_url) {
+            readerStats.textContent = "Uncached";
+            readerContent.classList.add("hidden");
+            readerEmpty.classList.remove("hidden");
+            if (btnReaderScrape) {
+                btnReaderScrape.disabled = false;
+                btnReaderScrape.textContent = "Fetch Offline Content Now";
+            }
+        } else {
+            readerContent.innerHTML = `<p>${escapeHtml(item.payload)}</p>`;
+            readerStats.textContent = getReadingTime(item.payload).timeStr;
+            readerContent.classList.remove("hidden");
+            readerEmpty.classList.add("hidden");
+        }
+
+        modalReader.classList.remove("hidden");
+        modalReader.addEventListener("keydown", trapReaderFocus);
+        if (btnReaderClose) btnReaderClose.focus();
+        touchItem(item.id);
+    }
+
+    function closeReader() {
+        if (!modalReader) return;
+        modalReader.classList.add("hidden");
+        modalReader.removeEventListener("keydown", trapReaderFocus);
+        currentReaderItem = null;
+        if (lastFocusedBeforeModal) {
+            lastFocusedBeforeModal.focus();
+            lastFocusedBeforeModal = null;
+        }
+    }
+
+    if (btnReaderClose) {
+        btnReaderClose.addEventListener("click", closeReader);
+    }
+
+    if (modalReader) {
+        modalReader.addEventListener("click", (e) => {
+            if (e.target === modalReader) {
+                closeReader();
+            }
+        });
+    }
+
+    if (btnReaderCopy) {
+        btnReaderCopy.addEventListener("click", () => {
+            if (!currentReaderItem) return;
+            const content = currentReaderItem.raw_content || currentReaderItem.payload || "";
+            if (content) {
+                copyToClipboard(content, currentReaderItem.id);
+            }
+        });
+    }
+
+    if (btnReaderScrape) {
+        btnReaderScrape.addEventListener("click", async () => {
+            if (!currentReaderItem) return;
+            btnReaderScrape.disabled = true;
+            btnReaderScrape.textContent = "Fetching offline content...";
+            try {
+                const res = await fetch(`/api/items/${currentReaderItem.id}/scrape`, { method: "POST" });
+                if (res.ok) {
+                    showToast("Offline content fetch initiated...");
+                    let attempts = 0;
+                    const poll = setInterval(async () => {
+                        attempts++;
+                        try {
+                            const r = await fetch(`/api/items/${currentReaderItem.id}`);
+                            if (r.ok) {
+                                const updated = await r.json();
+                                if (updated.raw_content) {
+                                    clearInterval(poll);
+                                    currentReaderItem.raw_content = updated.raw_content;
+                                    openReader(currentReaderItem);
+                                    showToast("Offline cache ready!");
+                                    return;
+                                }
+                            }
+                        } catch (_) {}
+                        if (attempts >= 6) {
+                            clearInterval(poll);
+                            btnReaderScrape.disabled = false;
+                            btnReaderScrape.textContent = "Retry Fetch";
+                            showToast("Fetch timed out or site blocked scraping");
+                        }
+                    }, 1200);
+                } else {
+                    btnReaderScrape.disabled = false;
+                    btnReaderScrape.textContent = "Retry Fetch";
+                    showToast("Failed to queue fetch");
+                }
+            } catch (err) {
+                btnReaderScrape.disabled = false;
+                btnReaderScrape.textContent = "Retry Fetch";
+                showToast("Connection error");
+            }
+        });
     }
 
     function escapeHtml(str) {

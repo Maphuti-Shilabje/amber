@@ -187,3 +187,36 @@ def test_smart_ingest_auto_inference():
     assert quote_res.json()["type"] == "highlight"
 
 
+def test_scrape_endpoint():
+    client = TestClient(app)
+
+    # 404 for missing item
+    res_404 = client.post("/api/items/non-existent-id/scrape")
+    assert res_404.status_code == 404
+
+    # 400 for item without valid URL
+    item_id = "no-url-cmd"
+    upsert_item(
+        item_id=item_id,
+        item_type="command",
+        title="echo test",
+        payload="echo 'hello world'"
+    )
+    res_400 = client.post(f"/api/items/{item_id}/scrape")
+    assert res_400.status_code == 400
+
+    # 200 for valid item with URL
+    url_id = "bookmark-for-scrape"
+    upsert_item(
+        item_id=url_id,
+        item_type="bookmark",
+        title="Astral Docs",
+        payload="https://docs.astral.sh",
+        source_url="https://docs.astral.sh"
+    )
+    res_200 = client.post(f"/api/items/{url_id}/scrape")
+    assert res_200.status_code == 200
+    assert res_200.json()["status"] == "ok"
+
+
+
