@@ -17,10 +17,13 @@ Like resin that preserves biological organisms intact across millennia, Amber fr
 ## Key Features
 
 * **Hybrid Search Engine:** Fuses lexical full-text search (SQLite FTS5 BM25) and dense ONNX semantic vector embeddings (`BAAI/bge-small-en-v1.5` via FastEmbed) using Reciprocal Rank Fusion (RRF).
-* **Zero-Admin Ingestion:** Append-only capture model. No required folder hierarchies, manual categorization, or tagging overhead.
+* **Direct Answer Hero Card:** Automatically elevates top matching commands or bookmarks into a high-visibility spotlight card with instant single-keystroke action (`↵`).
+* **Zero-Admin Smart Ingest:** Single-field paste box with live type detection (CLI commands, URLs, code snippets, quotes) and auto-derived titles—zero taxonomy friction.
+* **Offline Cached Reader View:** Distraction-free article reader for scraped web bookmarks with reading time estimates, formatted code blocks, and on-demand scraping.
+* **Embedded Syntax Highlighting:** Zero-dependency syntax highlighter for Bash, Python, JavaScript, SQL, YAML, and JSON styled in Amber's signature dark obsidian/amber palette.
 * **Dual Presentation Adapters:**
-  * **Unified CLI (`amber`):** Fast terminal lookups, instant clipboard piping (`amber -c`), and interactive `fzf` split-pane live search (`amber -i`).
-  * **Web Omnibox (`http://127.0.0.1:7474`):** Spotlight-style keyboard navigation (`/`, `ArrowUp`/`ArrowDown`, `Enter`), action cards, and public search fallbacks.
+  * **Unified CLI (`amber`):** Fast terminal lookups, instant clipboard piping (`amber -c`), interactive `fzf` split-pane live search (`amber -i`), and vault export/import (`amber export` / `amber import`).
+  * **Web Omnibox (`http://127.0.0.1:7474`):** Spotlight-style keyboard navigation (`/`, `i`, `r`, `ArrowUp`/`ArrowDown`, `Enter`), hero answers, reader mode, and public search fallbacks.
 * **Ambient Web Capture:** Manifest V3 browser extension with universal hotkey (`Alt+S`), text selection extraction, and in-page toast feedback.
 * **Automatic Content Cleaning:** Background extraction via `trafilatura` strips cookie banners, navigation clutter, and ads from saved URLs to index pure content.
 * **Configurable & Tuneable:** Full control over vector similarity floors, BM25 field weights, usage frequency boosts, and RRF smoothing constants.
@@ -131,10 +134,22 @@ amber import my-vault-backup.json
 Open **`http://127.0.0.1:7474`** in your browser.
 
 * **Keyboard Navigation:**
-  * Press **`/`** to focus search.
-  * Use **`ArrowUp`** / **`ArrowDown`** to cycle through cards.
-  * Press **`Enter`** to copy the selected payload or open the link.
-  * Press **`Esc`** to clear search or close modals.
+  * Press **`/`** to focus search input.
+  * Press **`i`** to open Smart Quick Ingest from anywhere.
+  * Use **`ArrowUp`** / **`ArrowDown`** to navigate search cards.
+  * Press **`Enter`** to trigger the primary action (copy command or visit link).
+  * Press **`Shift+Enter`** on any item to open its source URL in a new tab.
+  * Press **`r`** to open the distraction-free **Offline Reader View** for the selected item.
+  * Press **`Esc`** to dismiss modals, reader view, or clear active search.
+* **Direct Answer Hero Card:**
+  * Your highest-scoring result is automatically highlighted with an elevated Amber ambient glow, complete with an instant `↵` keycap for rapid execution.
+* **Smart Single-Input Quick Ingest:**
+  * Press **`i`** and paste any URL, shell command, code block, or quote.
+  * Amber automatically detects the type and generates an editable title in real time.
+  * Press **`Enter`** (single line) or **`Ctrl+Enter`** (multiline) to save instantly without touching your mouse.
+* **Offline Cached Reader View:**
+  * Read full saved articles, docs, and notes locally even when disconnected or when websites go down.
+  * Calculates reading time estimates (`~X min read · N words`), renders formatted code blocks, and allows on-demand background scraping.
 * **Filter Chips:** Switch between All, Commands, Bookmarks, Highlights, AI Chats, and Notes.
 * **Browser Address Bar Search:**
   1. Open Browser Settings -> Search Engines -> Manage Search Engines.
@@ -147,13 +162,21 @@ Open **`http://127.0.0.1:7474`** in your browser.
 
 ## Browser Extension Setup
 
+Available for Chromium browsers (Chrome, Brave, Edge) and Mozilla Firefox.
+
+### Chromium Installation:
 1. Open your browser extension manager (`chrome://extensions`, `edge://extensions`, or `brave://extensions`).
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select the `extension/` directory in this repository.
-4. **Usage:**
-   * **Highlight text on any webpage** $\rightarrow$ press **`Alt+S`** to preserve the exact quote.
-   * **Click anywhere on the page** $\rightarrow$ press **`Alt+S`** to preserve the page bookmark and trigger background scraping.
-   * Click the **Amber gemstone icon** in your toolbar to open the quick capture popup.
+
+### Firefox Installation:
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on...** and select `extension/manifest.json`.
+
+### Universal Hotkey & Usage:
+* **Highlight text on any webpage** $\rightarrow$ press **`Alt+S`** to preserve the exact quote.
+* **Click anywhere on the page** $\rightarrow$ press **`Alt+S`** to preserve the page bookmark and trigger background scraping.
+* Click the **Amber gemstone icon** in your toolbar to open the quick capture popup.
 
 ---
 
