@@ -20,6 +20,11 @@ Usage:
   amber -c <query>              Search & copy top matching payload to clipboard
   amber -o <query>              Search & open top matching URL in browser
   amber save [options]          Preserve a command, bookmark, or note
+  amber list [options]          List preserved items (alias: ls)
+  amber get <id>                Display full item details by ID (alias: info)
+  amber delete <id>             Delete item by ID (alias: rm)
+  amber export [options]        Export vault records to JSON
+  amber import <file>           Import records from JSON file
 
 Search Options:
   -t, --type <type>             Filter by type: command | snippet | bookmark | highlight | ai_chat | note
@@ -28,6 +33,13 @@ Search Options:
   -o, --open                    Open top result in browser
   -i, --interactive             Interactive fzf mode with live preview
   -h, --help                    Show this help message
+
+Subcommands:
+  list, ls [-t TYPE] [-l LIMIT] [--offset NUM]
+  get, info <id> [-c]
+  delete, rm <id> [-y]
+  export [-o FILE]
+  import <FILE>
 
 Save Options (amber save ...):
   -c, --cmd <command>           Preserve a shell command or script
@@ -44,12 +56,29 @@ Examples:
   amber "venv"
   amber -c "venv"
   amber -i
+  amber list -t command
+  amber get <id> -c
+  amber export -o backup.json
+  amber import backup.json
   amber save -c "docker system prune -a --volumes -f" -t "Docker nuclear cleanup" -g "docker,cleanup"
   amber save -u "https://onyxcoffeelab.com" -t "Onyx Coffee" -n "Ethiopian blueberry beans"
   echo "tar -czvf archive.tar.gz folder/" | amber save -c -t "Create tar archive"
 EOF
     exit 0
 }
+
+# -----------------------------------------------------------------------------
+# Delegate subcommands to Python CLI
+# -----------------------------------------------------------------------------
+if [[ "$1" == "list" || "$1" == "ls" || "$1" == "get" || "$1" == "info" || "$1" == "delete" || "$1" == "rm" || "$1" == "export" || "$1" == "import" ]]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    PYTHON_BIN="${SCRIPT_DIR}/../.venv/bin/python3"
+    if [[ -x "$PYTHON_BIN" ]]; then
+        exec "$PYTHON_BIN" -m backend.cli "$@"
+    else
+        exec python3 -m backend.cli "$@"
+    fi
+fi
 
 # Function to copy text to clipboard
 copy_to_clipboard() {

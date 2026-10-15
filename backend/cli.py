@@ -11,6 +11,7 @@ import subprocess
 import shutil
 import webbrowser
 from pathlib import Path
+from datetime import datetime
 
 from backend.config import HOST, PORT
 
@@ -104,6 +105,203 @@ def handle_save(args):
         sys.exit(1)
     except Exception as e:
         print(f"Error saving item: {e}", file=sys.stderr)
+        sys.exit(1)
+
+def handle_list(args):
+    base_url = get_base_url()
+    params = f"limit={args.limit}&offset={args.offset}"
+    if args.type:
+        params += f"&type={urllib.parse.quote(args.type)}"
+    url = f"{base_url}/api/items?{params}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
+        with urllib.request.urlopen(req, timeout=5.0) as res:
+            data = json.loads(res.read().decode())
+    except urllib.error.URLError:
+        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
+        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"Error listing items: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    items = data.get("items", [])
+    if not items:
+        print("No items found.")
+        return
+
+    BOLD = "\033[1m"
+    DIM = "\033[2m"
+    CYAN = "\033[36m"
+    RESET = "\033[0m"
+
+    print(f"{BOLD}{'ID':<12} {'TYPE':<11} {'TITLE':<45} {'USED':<6} {'DATE'}{RESET}")
+    print("-" * 85)
+    for it in items:
+        short_id = it.get("id", "")[:10]
+        itype = it.get("type", "")[:10]
+        title = it.get("title", "")
+        if len(title) > 43:
+            title = title[:40] + "..."
+        used = f"{it.get('use_count', 0)}x"
+        c_at = it.get("created_at")
+        date_str = datetime.fromtimestamp(c_at / 1000).strftime("%Y-%m-%d") if c_at else "unknown"
+        print(f"{CYAN}{short_id:<12}{RESET} {itype:<11} {title:<45} {used:<6} {DIM}{date_str}{RESET}")
+
+def handle_get(args):
+    base_url = get_base_url()
+    url = f"{base_url}/api/items/{urllib.parse.quote(args.id)}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
+        with urllib.request.urlopen(req, timeout=5.0) as res:
+            item = json.loads(res.read().decode())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            print(f"Error: Item '{args.id}' not found.", file=sys.stderr)
+            sys.exit(1)
+        print(f"HTTP Error: {e.code}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError:
+        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"Error getting item: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    BOLD = "\033[1m"
+    CYAN = "\033[36m"
+    GREEN = "\033[32m"
+    DIM = "\033[2m"
+    RESET = "\033[0m"
+
+    c_at = item.get("created_at")
+    created_str = datetime.fromtimestamp(c_at / 1000).strftime("%Y-%m-%d %H:%M:%S") if c_at else "unknown"
+    l_used = item.get("last_used_at")
+    last_str = datetime.fromtimestamp(l_used / 1000).strftime("%Y-%m-%d %H:%M:%S") if l_used else "never"
+
+    print(f"{BOLD}{CYAN}ID:{RESET}        {item.get('id')}")
+    print(f"{BOLD}{CYAN}Type:{RESET}      {item.get('type')}")
+    print(f"{BOLD}{CYAN}Title:{RESET}     {item.get('title')}")
+    print(f"{BOLD}{CYAN}Payload:{RESET}\n{GREEN}{item.get('payload')}{RESET}")
+    if item.get("notes"):
+        print(f"{BOLD}{CYAN}Notes:{RESET}     {item.get('notes')}")
+    if item.get("tags"):
+        print(f"{BOLD}{CYAN}Tags:{RESET}      {item.get('tags')}")
+    if item.get("context"):
+        print(f"{BOLD}{CYAN}Context:{RESET}   {item.get('context')}")
+    if item.get("source_url"):
+        print(f"{BOLD}{CYAN}URL:{RESET}       {item.get('source_url')}")
+    print(f"{BOLD}{CYAN}Usage:{RESET}     {item.get('use_count', 0)} times (last: {last_str})")
+    print(f"{BOLD}{CYAN}Created:{RESET}   {created_str}")
+
+    if args.copy:
+        copy_to_clipboard(item.get("payload", ""))
+        touch_item(base_url, item.get("id"))
+        print(f"\n{DIM}[Payload copied to clipboard]{RESET}")
+
+def handle_delete(args):
+    base_url = get_base_url()
+    get_url = f"{base_url}/api/items/{urllib.parse.quote(args.id)}"
+    try:
+        req = urllib.request.Request(get_url, headers={"User-Agent": "amber-cli"})
+        with urllib.request.urlopen(req, timeout=5.0) as res:
+            item = json.loads(res.read().decode())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            print(f"Error: Item '{args.id}' not found.", file=sys.stderr)
+            sys.exit(1)
+        print(f"HTTP Error: {e.code}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError:
+        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
+        sys.exit(1)
+
+    title = item.get("title", args.id)
+    itype = item.get("type", "item")
+
+    if not args.yes:
+        try:
+            confirm = input(f"Delete [{itype}] '{title}'? [y/N]: ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print("\nCancelled.")
+            return
+        if confirm not in ("y", "yes"):
+            print("Cancelled.")
+            return
+
+    del_url = f"{base_url}/api/items/{urllib.parse.quote(args.id)}"
+    try:
+        req = urllib.request.Request(del_url, method="DELETE", headers={"User-Agent": "amber-cli"})
+        with urllib.request.urlopen(req, timeout=5.0) as res:
+            pass
+        print(f"[OK] Deleted [{itype}] '{title}' ({args.id})")
+    except Exception as e:
+        print(f"Error deleting item: {e}", file=sys.stderr)
+        sys.exit(1)
+
+def handle_export(args):
+    base_url = get_base_url()
+    url = f"{base_url}/api/export"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
+        with urllib.request.urlopen(req, timeout=10.0) as res:
+            raw_data = res.read().decode()
+    except urllib.error.URLError:
+        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
+        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"Error exporting vault: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    parsed = json.loads(raw_data)
+    formatted = json.dumps(parsed, indent=2)
+
+    if args.output:
+        out_path = Path(args.output).resolve()
+        out_path.write_text(formatted, encoding="utf-8")
+        total = parsed.get("total_items", len(parsed.get("items", [])))
+        print(f"[OK] Exported {total} items to {out_path}")
+    else:
+        print(formatted)
+
+def handle_import(args):
+    base_url = get_base_url()
+    try:
+        if args.file == "-":
+            content = sys.stdin.read()
+        else:
+            in_path = Path(args.file).resolve()
+            if not in_path.exists():
+                print(f"Error: File '{args.file}' not found.", file=sys.stderr)
+                sys.exit(1)
+            content = in_path.read_text(encoding="utf-8")
+        
+        payload = json.loads(content)
+        if isinstance(payload, list):
+            payload = {"version": 1, "items": payload}
+        elif "items" not in payload:
+            print("Error: JSON format must contain an 'items' array or be a list of items.", file=sys.stderr)
+            sys.exit(1)
+
+        req = urllib.request.Request(
+            f"{base_url}/api/import",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "amber-cli"}
+        )
+        with urllib.request.urlopen(req, timeout=30.0) as res:
+            res_data = json.loads(res.read().decode())
+            imported_count = res_data.get("imported", 0)
+            print(f"[OK] {res_data.get('message', f'Successfully imported {imported_count} items.')}")
+    except json.JSONDecodeError as e:
+        print(f"Error: Invalid JSON file: {e}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError:
+        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
+        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"Error importing vault: {e}", file=sys.stderr)
         sys.exit(1)
 
 def handle_interactive(query: str, item_type: str = ""):
@@ -313,9 +511,61 @@ def main():
         handle_save(args)
         return
 
+    if len(sys.argv) > 1 and sys.argv[1] in ("list", "ls"):
+        list_parser = argparse.ArgumentParser(prog="amber list", description="List preserved memory items")
+        list_parser.add_argument("-t", "--type", default="", help="Filter by type: command | snippet | bookmark | highlight | ai_chat | note")
+        list_parser.add_argument("-l", "--limit", type=int, default=50, help="Maximum number of items to list (default: 50)")
+        list_parser.add_argument("--offset", type=int, default=0, help="Pagination offset (default: 0)")
+        args = list_parser.parse_args(sys.argv[2:])
+        handle_list(args)
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] in ("get", "info"):
+        get_parser = argparse.ArgumentParser(prog="amber get", description="Inspect an item by its ID")
+        get_parser.add_argument("id", help="Item ID")
+        get_parser.add_argument("-c", "--copy", action="store_true", help="Copy payload directly to clipboard")
+        args = get_parser.parse_args(sys.argv[2:])
+        handle_get(args)
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] in ("delete", "rm"):
+        del_parser = argparse.ArgumentParser(prog="amber delete", description="Delete an item from vault by ID")
+        del_parser.add_argument("id", help="Item ID to delete")
+        del_parser.add_argument("-y", "--yes", "--force", action="store_true", help="Skip confirmation prompt")
+        args = del_parser.parse_args(sys.argv[2:])
+        handle_delete(args)
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] == "export":
+        exp_parser = argparse.ArgumentParser(prog="amber export", description="Export vault records to JSON")
+        exp_parser.add_argument("-o", "--output", help="Output file path (default: stdout)")
+        args = exp_parser.parse_args(sys.argv[2:])
+        handle_export(args)
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] == "import":
+        imp_parser = argparse.ArgumentParser(prog="amber import", description="Import records from JSON file")
+        imp_parser.add_argument("file", help="Input JSON file path (or '-' for stdin)")
+        args = imp_parser.parse_args(sys.argv[2:])
+        handle_import(args)
+        return
+
+    epilog_text = """
+subcommands:
+  save                  Preserve a command, bookmark, quote, or note
+  list, ls              List preserved items (with filtering and pagination)
+  get, info             Display full item details by ID (-c to copy payload)
+  delete, rm            Delete an item by ID
+  export                Export vault records to JSON (stdout or -o file)
+  import                Import records from JSON file (or stdin)
+  server                Start the Amber backend daemon
+"""
+
     parser = argparse.ArgumentParser(
         prog="amber",
         description="Amber - Personal local-first memory vault, command preservation & retrieval",
+        epilog=epilog_text,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         add_help=True
     )
     parser.add_argument("query", nargs="*", default=[], help="Search query terms")

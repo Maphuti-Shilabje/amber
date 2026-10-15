@@ -26,6 +26,7 @@ from backend.db import (
     delete_item,
     touch_item,
     list_items,
+    get_all_items,
     save_embedding,
     get_db,
 )
@@ -78,6 +79,26 @@ class IngestRequest(BaseModel):
 class TouchResponse(BaseModel):
     success: bool
     id: str
+
+
+class ImportItem(BaseModel):
+    id: Optional[str] = None
+    type: str
+    title: str
+    payload: str
+    context: Optional[str] = None
+    source_url: Optional[str] = None
+    notes: Optional[str] = None
+    tags: Optional[str] = None
+    raw_content: Optional[str] = None
+    created_at: Optional[int] = None
+    last_used_at: Optional[int] = None
+    use_count: Optional[int] = 0
+
+
+class ImportRequest(BaseModel):
+    version: Optional[int] = 1
+    items: List[ImportItem]
 
 
 def process_and_index_item(item_id: str, payload_text: str, auto_scrape: bool, source_url: Optional[str]):
@@ -204,6 +225,52 @@ async def get_stats():
         "type_counts": type_counts,
         "total_embeddings": total_embeddings,
         "model": EMBEDDING_MODEL
+    }
+
+
+@app.get("/api/export")
+async def export_vault():
+    items = get_all_items()
+    return {
+        "version": 1,
+        "exported_at": int(time.time() * 1000),
+        "total_items": len(items),
+        "items": items,
+    }
+
+
+@app.post("/api/import")
+async def import_vault(req: ImportRequest, background_tasks: BackgroundTasks):
+    imported_count = 0
+    for it in req.items:
+        item_id = it.id or str(uuid.uuid4())
+        upsert_item(
+            item_id=item_id,
+            item_type=it.type,
+            title=it.title,
+            payload=it.payload,
+            context=it.context,
+            source_url=it.source_url,
+            notes=it.notes,
+            tags=it.tags,
+            raw_content=it.raw_content,
+            created_at=it.created_at,
+            use_count=it.use_count,
+            last_used_at=it.last_used_at,
+        )
+        background_tasks.add_task(
+            process_and_index_item,
+            item_id=item_id,
+            payload_text=it.payload,
+            auto_scrape=False,
+            source_url=it.source_url,
+        )
+        imported_count += 1
+
+    return {
+        "status": "ok",
+        "imported": imported_count,
+        "message": f"Successfully imported {imported_count} items into vault."
     }
 
 

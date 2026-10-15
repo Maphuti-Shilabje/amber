@@ -110,16 +110,20 @@ def upsert_item(
     tags: Optional[str] = None,
     raw_content: Optional[str] = None,
     created_at: Optional[int] = None,
+    use_count: Optional[int] = None,
+    last_used_at: Optional[int] = None,
 ) -> str:
     now = int(time.time() * 1000)
     c_at = created_at if created_at is not None else now
+    l_used = last_used_at if last_used_at is not None else now
+    u_count = use_count if use_count is not None else 0
     
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("""
         INSERT INTO items (
             id, type, title, payload, context, source_url, notes, tags, raw_content, created_at, last_used_at, use_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             type = excluded.type,
             title = excluded.title,
@@ -132,9 +136,18 @@ def upsert_item(
                 WHEN excluded.raw_content IS NOT NULL AND excluded.raw_content != '' 
                 THEN excluded.raw_content 
                 ELSE items.raw_content 
-            END;
-        """, (item_id, item_type, title, payload, context, source_url, notes, tags, raw_content, c_at, now))
+            END,
+            use_count = MAX(items.use_count, excluded.use_count),
+            last_used_at = MAX(COALESCE(items.last_used_at, 0), excluded.last_used_at);
+        """, (item_id, item_type, title, payload, context, source_url, notes, tags, raw_content, c_at, l_used, u_count))
     return item_id
+
+
+def get_all_items() -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM items ORDER BY created_at ASC;")
+        return [dict(r) for r in cursor.fetchall()]
 
 
 def get_item(item_id: str) -> Optional[Dict[str, Any]]:

@@ -102,6 +102,28 @@ amber -o "coffee"
 amber -i
 ```
 
+### Vault Management & Migration Examples
+```bash
+# List preserved items (with optional type filtering and pagination)
+amber list
+amber list -t command -l 20
+
+# Inspect an item by ID (and copy payload directly with -c)
+amber get <id>
+amber get <id> -c
+
+# Delete an item by ID
+amber delete <id>
+amber delete <id> -y
+
+# Export all vault items to JSON (pipeable or -o)
+amber export -o my-vault-backup.json
+amber export > backup.json
+
+# Import vault items from JSON
+amber import my-vault-backup.json
+```
+
 ---
 
 ## Web Omnibox Setup

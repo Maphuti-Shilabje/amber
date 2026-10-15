@@ -282,7 +282,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
             let payloadHtml = "";
             if (item.payload) {
-                payloadHtml = `<div class="payload-box ${isHighlight ? "payload-highlight" : ""}">${escapeHtml(item.payload.trim())}</div>`;
+                if (isCode && window.AmberHighlighter) {
+                    payloadHtml = `<div class="payload-box">${window.AmberHighlighter.highlight(item.payload.trim(), item)}</div>`;
+                } else {
+                    payloadHtml = `<div class="payload-box ${isHighlight ? "payload-highlight" : ""}">${escapeHtml(item.payload.trim())}</div>`;
+                }
             }
 
             card.innerHTML = `

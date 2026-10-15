@@ -6,9 +6,11 @@ import pytest
 temp_db = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
 os.environ["AMBER_DB_PATH"] = temp_db.name
 
-from backend.db import init_db, upsert_item, get_item, touch_item, delete_item, list_items, save_embedding
+from backend.db import init_db, upsert_item, get_item, touch_item, delete_item, list_items, save_embedding, get_all_items
 from backend.search import search_fts, hybrid_search, embed_text
 from backend.config import EMBEDDING_MODEL
+from fastapi.testclient import TestClient
+from backend.app import app
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -99,4 +101,48 @@ def test_non_matching_query_returns_empty():
 
     results_oov = hybrid_search("xyzabc123nonexistent")
     assert len(results_oov) == 0
+
+
+def test_export_and_import_api():
+    client = TestClient(app)
+    # Ensure export endpoint succeeds
+    res = client.get("/api/export")
+    assert res.status_code == 200
+    data = res.json()
+    assert "items" in data
+    assert data["version"] == 1
+    assert data["total_items"] >= 0
+
+    # Test importing a new item
+    import_payload = {
+        "version": 1,
+        "items": [
+            {
+                "id": "imported-1",
+                "type": "command",
+                "title": "Imported Command",
+                "payload": "echo 'amber import'",
+                "notes": "Testing import flow",
+                "tags": "test,import",
+                "use_count": 5
+            }
+        ]
+    }
+    import_res = client.post("/api/import", json=import_payload)
+    assert import_res.status_code == 200
+    assert import_res.json()["imported"] == 1
+
+    # Verify item was inserted and use_count was preserved
+    imported_item = get_item("imported-1")
+    assert imported_item is not None
+    assert imported_item["title"] == "Imported Command"
+    assert imported_item["use_count"] == 5
+
+    # Export again to verify it now includes the imported item
+    res2 = client.get("/api/export")
+    assert res2.status_code == 200
+    data2 = res2.json()
+    assert data2["total_items"] >= 1
+    ids = [i["id"] for i in data2["items"]]
+    assert "imported-1" in ids
 
