@@ -125,13 +125,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 updateCardSelection();
             }
         } else if (e.key === "Enter" && selectedIndex >= 0 && selectedIndex < currentResults.length) {
-            // Action on selected card
+            e.preventDefault();
             const item = currentResults[selectedIndex];
-            if (item.type === "command" || item.type === "snippet" || item.type === "highlight") {
-                copyToClipboard(item.payload, item.id);
-            } else if (item.source_url) {
-                window.open(item.source_url, "_blank");
-                touchItem(item.id);
+            if (e.shiftKey && item.source_url) {
+                if (item.type === "bookmark") {
+                    copyToClipboard(item.source_url, item.id);
+                } else {
+                    window.open(item.source_url, "_blank");
+                    touchItem(item.id);
+                }
+            } else {
+                triggerPrimaryAction(item);
             }
         }
     });
@@ -272,8 +276,9 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         items.forEach((item, idx) => {
+            const isHero = !isRecent && idx === 0;
             const card = document.createElement("div");
-            card.className = `result-card ${idx === selectedIndex ? "selected" : ""}`;
+            card.className = `result-card ${isHero ? "hero-card" : ""} ${idx === selectedIndex ? "selected" : ""}`;
             card.dataset.index = idx;
 
             const isCode = item.type === "command" || item.type === "snippet";
@@ -289,16 +294,32 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
 
+            let actionButtons = "";
+            if (isHero) {
+                if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
+                    actionButtons = `<button class="btn-card-action btn-hero-action btn-copy" data-id="${item.id}">Copy <span class="action-keycap">↵</span></button>`;
+                } else if (item.source_url) {
+                    actionButtons = `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-hero-action btn-visit" data-id="${item.id}">Visit <span class="action-keycap">↵</span></a>`;
+                }
+            } else {
+                if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
+                    actionButtons += `<button class="btn-card-action btn-copy" data-id="${item.id}">Copy ↵</button>`;
+                }
+                if (item.source_url) {
+                    actionButtons += `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-visit" data-id="${item.id}">Visit ↗</a>`;
+                }
+            }
+            actionButtons += `<button class="btn-card-action btn-delete" data-id="${item.id}">Delete ×</button>`;
+
             card.innerHTML = `
                 <div class="result-header">
                     <div class="result-title-area">
+                        ${isHero ? `<span class="hero-badge">Direct Answer</span>` : ""}
                         <span class="type-badge type-${item.type}">${item.type}</span>
                         <span class="result-title">${escapeHtml(item.title)}</span>
                     </div>
                     <div class="result-actions">
-                        ${isCode || isHighlight ? `<button class="btn-card-action btn-copy" data-id="${item.id}">Copy ↵</button>` : ""}
-                        ${item.source_url ? `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-visit" data-id="${item.id}">Visit ↗</a>` : ""}
-                        <button class="btn-card-action btn-delete" data-id="${item.id}">Delete ×</button>
+                        ${actionButtons}
                     </div>
                 </div>
 
@@ -328,7 +349,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const visitBtn = card.querySelector(".btn-visit");
             if (visitBtn) {
-                visitBtn.addEventListener("click", () => {
+                visitBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
                     touchItem(item.id);
                 });
             }
@@ -352,19 +374,35 @@ document.addEventListener("DOMContentLoaded", () => {
                 });
             }
 
+            // Card click selects card without hijacking text selection
             card.addEventListener("click", () => {
+                const sel = window.getSelection();
+                if (sel && sel.toString().trim().length > 0) {
+                    return; // user is highlighting text, do not steal selection
+                }
                 selectedIndex = idx;
                 updateCardSelection();
-                if (isCode || isHighlight) {
-                    copyToClipboard(item.payload, item.id);
-                } else if (item.source_url) {
-                    window.open(item.source_url, "_blank");
-                    touchItem(item.id);
-                }
+            });
+
+            // Double click triggers the primary action
+            card.addEventListener("dblclick", () => {
+                triggerPrimaryAction(item);
             });
 
             resultsContainer.appendChild(card);
         });
+    }
+
+    function triggerPrimaryAction(item) {
+        if (!item) return;
+        const isCode = item.type === "command" || item.type === "snippet";
+        const isHighlight = item.type === "highlight";
+        if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
+            copyToClipboard(item.payload, item.id);
+        } else if (item.source_url) {
+            window.open(item.source_url, "_blank");
+            touchItem(item.id);
+        }
     }
 
     function updateCardSelection() {
