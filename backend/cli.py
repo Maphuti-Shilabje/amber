@@ -480,6 +480,213 @@ def handle_search(query: str, limit: int = 10, item_type: str = "", copy_first: 
             print(f"    {DIM}URL: {source_url}{RESET}")
         print()
 
+
+# -----------------------------------------------------------------------------
+# V2 Process & Reindex Handlers (Direct Core Access, Zero-Daemon Capable)
+# -----------------------------------------------------------------------------
+
+def handle_process_list(args):
+    from backend.db import init_db
+    from backend.core.processes import list_processes
+
+    init_db()
+    procs = list_processes(limit=args.limit, offset=args.offset, category=args.category or None)
+    if not procs:
+        print("No processes found in vault.")
+        return
+
+    BOLD = "\033[1m"
+    CYAN = "\033[36m"
+    DIM = "\033[2m"
+    RESET = "\033[0m"
+
+    for p in procs:
+        cat = f" [{p['category']}]" if p.get("category") else ""
+        steps_n = p.get("step_count", 0)
+        sources_n = p.get("source_count", 0)
+        print(f"{BOLD}{CYAN}{p['title']}{RESET}{DIM}{cat} (v{p.get('version', 1)}, {steps_n} steps, {sources_n} sources){RESET}")
+        print(f"    {DIM}ID: {p['id']}{RESET}")
+        print(f"    Objective: {p['objective']}")
+        print()
+
+
+def handle_process_get(args):
+    from backend.db import init_db
+    from backend.core.processes import get_process, record_process_use
+
+    init_db()
+    proc = get_process(args.id, include_sources=True)
+    if not proc:
+        print(f"Error: Process '{args.id}' not found.", file=sys.stderr)
+        sys.exit(1)
+
+    record_process_use(proc["id"])
+
+    BOLD = "\033[1m"
+    CYAN = "\033[36m"
+    GREEN = "\033[32m"
+    YELLOW = "\033[33m"
+    DIM = "\033[2m"
+    RESET = "\033[0m"
+
+    print(f"{BOLD}{CYAN}{proc['title']}{RESET} {DIM}(v{proc.get('version', 1)} | id: {proc['id']}){RESET}")
+    print(f"{BOLD}Objective:{RESET} {proc['objective']}")
+    if proc.get("description"):
+        print(f"{DIM}{proc['description']}{RESET}")
+    if proc.get("environment"):
+        print(f"{DIM}Environment: {proc['environment']}{RESET}")
+    if proc.get("prerequisites"):
+        print(f"\n{BOLD}Prerequisites:{RESET}")
+        for pre in proc["prerequisites"]:
+            print(f"  - {pre}")
+    if proc.get("warnings"):
+        print(f"\n{YELLOW}{BOLD}Warnings:{RESET}")
+        for w in proc["warnings"]:
+            print(f"  {YELLOW}! {w}{RESET}")
+
+    print(f"\n{BOLD}Steps:{RESET}")
+    for step in proc.get("steps", []):
+        heading = f" — {step['title']}" if step.get("title") else ""
+        print(f"  {BOLD}{step['step_order']}.{heading}{RESET}")
+        print(f"     {step['instruction']}")
+        if step.get("command"):
+            print(f"     {GREEN}$ {step['command']}{RESET}")
+        if step.get("expected_result"):
+            print(f"     {DIM}Expected: {step['expected_result']}{RESET}")
+        if step.get("validation"):
+            print(f"     {DIM}Validate: {step['validation']}{RESET}")
+        if step.get("warning"):
+            print(f"     {YELLOW}Warning: {step['warning']}{RESET}")
+        if step.get("recovery"):
+            print(f"     {DIM}Recovery: {step['recovery']}{RESET}")
+
+    sources = proc.get("sources") or []
+    if sources:
+        print(f"\n{BOLD}Linked Sources:{RESET}")
+        for src in sources:
+            url_part = f" ({src['source_url']})" if src.get("source_url") else ""
+            print(f"  - [{src['type']}] {src['title']}{url_part} {DIM}(id: {src['item_id']}){RESET}")
+    print()
+
+
+def handle_process_create(args):
+    from backend.db import init_db
+    from backend.core.models import ProcessCreateInput, ProcessStepInput
+    from backend.core.processes import create_process
+
+    init_db()
+
+    if args.from_json:
+        try:
+            raw = sys.stdin.read() if args.from_json == "-" else Path(args.from_json).read_text(encoding="utf-8")
+            req = ProcessCreateInput(**json.loads(raw))
+            proc = create_process(
+                process_id=req.id,
+                title=req.title,
+                objective=req.objective,
+                steps=req.steps,
+                description=req.description,
+                prerequisites=req.prerequisites,
+                environment=req.environment,
+                warnings=req.warnings,
+                tags=req.tags,
+                category=req.category,
+                source_item_ids=req.source_item_ids,
+                sources=req.sources,
+            )
+            print(f"[OK] Created process '{proc['title']}' ({len(proc['steps'])} steps, id: {proc['id']})")
+            return
+        except Exception as e:
+            print(f"Error creating process from JSON: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    if not args.title or not args.objective or not args.step:
+        print("Error: --title, --objective, and at least one --step (or --from-json) are required.", file=sys.stderr)
+        sys.exit(1)
+
+    parsed_steps = []
+    for raw_step in args.step:
+        if "::" in raw_step:
+            instruction, cmd = raw_step.split("::", 1)
+            parsed_steps.append(ProcessStepInput(instruction=instruction.strip(), command=cmd.strip() or None))
+        else:
+            parsed_steps.append(ProcessStepInput(instruction=raw_step.strip()))
+
+    try:
+        proc = create_process(
+            title=args.title,
+            objective=args.objective,
+            steps=parsed_steps,
+            description=args.description,
+            environment=args.environment,
+            tags=args.tags,
+            category=args.category,
+            source_item_ids=args.source or None,
+        )
+        print(f"[OK] Created process '{proc['title']}' ({len(proc['steps'])} steps, id: {proc['id']})")
+    except Exception as e:
+        print(f"Error creating process: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def handle_process_delete(args):
+    from backend.db import init_db
+    from backend.core.processes import get_process, remove_process
+
+    init_db()
+    proc = get_process(args.id, include_sources=False)
+    if not proc:
+        print(f"Error: Process '{args.id}' not found.", file=sys.stderr)
+        sys.exit(1)
+
+    if not args.yes:
+        confirm = input(f"Delete process '{proc['title']}' ({args.id})? Linked sources are preserved. [y/N]: ").strip().lower()
+        if confirm not in ("y", "yes"):
+            print("Cancelled.")
+            return
+
+    if remove_process(args.id):
+        print(f"[OK] Deleted process '{proc['title']}' ({args.id})")
+    else:
+        print(f"Error deleting process '{args.id}'.", file=sys.stderr)
+        sys.exit(1)
+
+
+def handle_reindex(args):
+    from backend.db import init_db, get_db
+    from backend.config import EMBEDDING_MODEL
+    from backend.core.knowledge import process_and_index_item
+    from backend.core.processes import index_process_embedding
+
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        if args.all:
+            cursor.execute("SELECT id, payload, source_url FROM items;")
+            missing_items = [dict(r) for r in cursor.fetchall()]
+            cursor.execute("SELECT id FROM processes;")
+            missing_procs = [r["id"] for r in cursor.fetchall()]
+        else:
+            cursor.execute(
+                "SELECT id, payload, source_url FROM items "
+                "WHERE id NOT IN (SELECT item_id FROM embeddings WHERE model = ?);",
+                (EMBEDDING_MODEL,),
+            )
+            missing_items = [dict(r) for r in cursor.fetchall()]
+            cursor.execute(
+                "SELECT id FROM processes "
+                "WHERE id NOT IN (SELECT process_id FROM process_embeddings WHERE model = ?);",
+                (EMBEDDING_MODEL,),
+            )
+            missing_procs = [r["id"] for r in cursor.fetchall()]
+
+    print(f"Reindexing {len(missing_items)} knowledge item(s) and {len(missing_procs)} process(es)...")
+    for it in missing_items:
+        process_and_index_item(it["id"], it["payload"], auto_scrape=False, source_url=it.get("source_url"))
+    for pid in missing_procs:
+        index_process_embedding(pid)
+    print("[OK] Reindex complete.")
+
 def main():
     # Internal fzf helper call
     if len(sys.argv) > 1 and sys.argv[1] == "_fzf_fetch":
@@ -550,14 +757,76 @@ def main():
         handle_import(args)
         return
 
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+        from backend.mcp.server import main as mcp_main
+        mcp_main()
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] == "reindex":
+        re_parser = argparse.ArgumentParser(prog="amber reindex", description="Backfill missing vector embeddings")
+        re_parser.add_argument("--all", action="store_true", help="Recompute embeddings for all records")
+        args = re_parser.parse_args(sys.argv[2:])
+        handle_reindex(args)
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] in ("process", "proc"):
+        proc_parser = argparse.ArgumentParser(prog="amber process", description="Manage structured technical processes")
+        sub = proc_parser.add_subparsers(dest="action")
+
+        p_list = sub.add_parser("list", aliases=["ls"], help="List stored processes")
+        p_list.add_argument("-c", "--category", default="", help="Filter by category")
+        p_list.add_argument("-l", "--limit", type=int, default=50, help="Max results")
+        p_list.add_argument("--offset", type=int, default=0, help="Pagination offset")
+
+        p_get = sub.add_parser("get", aliases=["info"], help="Display a complete process with steps and sources")
+        p_get.add_argument("id", help="Process ID")
+
+        p_create = sub.add_parser("create", help="Create a new structured process")
+        p_create.add_argument("-t", "--title", help="Process title")
+        p_create.add_argument("-o", "--objective", help="Technical objective")
+        p_create.add_argument("-d", "--description", help="Optional description")
+        p_create.add_argument("-e", "--environment", help="Environment requirements (e.g. Ubuntu 24.04)")
+        p_create.add_argument("-c", "--category", help="Optional category")
+        p_create.add_argument("-g", "--tags", help="Comma-separated tags")
+        p_create.add_argument(
+            "-s",
+            "--step",
+            action="append",
+            help="Repeatable step as 'instruction' or 'instruction::command'",
+        )
+        p_create.add_argument("--source", action="append", help="Repeatable source knowledge item ID to link")
+        p_create.add_argument("--from-json", help="Load full process definition from a JSON file (or '-' for stdin)")
+
+        p_del = sub.add_parser("delete", aliases=["rm"], help="Delete a process (preserves linked sources)")
+        p_del.add_argument("id", help="Process ID")
+        p_del.add_argument("-y", "--yes", "--force", action="store_true", help="Skip confirmation prompt")
+
+        args = proc_parser.parse_args(sys.argv[2:])
+        if args.action in ("list", "ls", None):
+            if args.action is None:
+                args.category = ""
+                args.limit = 50
+                args.offset = 0
+            handle_process_list(args)
+        elif args.action in ("get", "info"):
+            handle_process_get(args)
+        elif args.action == "create":
+            handle_process_create(args)
+        elif args.action in ("delete", "rm"):
+            handle_process_delete(args)
+        return
+
     epilog_text = """
 subcommands:
   save                  Preserve a command, bookmark, quote, or note
   list, ls              List preserved items (with filtering and pagination)
   get, info             Display full item details by ID (-c to copy payload)
   delete, rm            Delete an item by ID
+  process, proc         Manage structured technical processes (list/get/create/delete)
+  reindex               Backfill missing vector embeddings for items and processes
   export                Export vault records to JSON (stdout or -o file)
   import                Import records from JSON file (or stdin)
+  mcp                   Run the local STDIO MCP server (same as amber-mcp)
   server                Start the Amber backend daemon
 """
 

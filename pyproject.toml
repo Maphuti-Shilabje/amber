@@ -1,6 +1,6 @@
 [project]
 name = "amber"
-version = "0.1.0"
+version = "0.2.0"
 description = "Personal local-first memory vault, command preservation, and knowledge retrieval hub"
 readme = "README.md"
 authors = [
@@ -21,6 +21,7 @@ dependencies = [
 [project.scripts]
 amber = "backend.cli:main"
 amber-server = "backend.app:main"
+amber-mcp = "backend.mcp.server:main"
 
 [build-system]
 requires = ["hatchling"]

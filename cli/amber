@@ -23,8 +23,11 @@ Usage:
   amber list [options]          List preserved items (alias: ls)
   amber get <id>                Display full item details by ID (alias: info)
   amber delete <id>             Delete item by ID (alias: rm)
+  amber process <subcmd>        Manage structured processes (list/get/create/delete)
+  amber reindex [--all]         Backfill missing vector embeddings
   amber export [options]        Export vault records to JSON
   amber import <file>           Import records from JSON file
+  amber mcp                     Run local STDIO MCP server
 
 Search Options:
   -t, --type <type>             Filter by type: command | snippet | bookmark | highlight | ai_chat | note
@@ -70,7 +73,7 @@ EOF
 # -----------------------------------------------------------------------------
 # Delegate subcommands to Python CLI
 # -----------------------------------------------------------------------------
-if [[ "$1" == "list" || "$1" == "ls" || "$1" == "get" || "$1" == "info" || "$1" == "delete" || "$1" == "rm" || "$1" == "export" || "$1" == "import" ]]; then
+if [[ "$1" == "list" || "$1" == "ls" || "$1" == "get" || "$1" == "info" || "$1" == "delete" || "$1" == "rm" || "$1" == "export" || "$1" == "import" || "$1" == "process" || "$1" == "proc" || "$1" == "reindex" || "$1" == "mcp" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     PYTHON_BIN="${SCRIPT_DIR}/../.venv/bin/python3"
     if [[ -x "$PYTHON_BIN" ]]; then

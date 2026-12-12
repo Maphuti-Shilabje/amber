@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# amber-mcp - Local STDIO MCP server wrapper for Amber
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PYTHON_BIN="${PROJECT_ROOT}/.venv/bin/python3"
+
+export PYTHONPATH="${PROJECT_ROOT}${PYTHONPATH:+:$PYTHONPATH}"
+
+if [[ -x "$PYTHON_BIN" ]]; then
+    exec "$PYTHON_BIN" -m backend.mcp.server "$@"
+else
+    exec python3 -m backend.mcp.server "$@"
+fi

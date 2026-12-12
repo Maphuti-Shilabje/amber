@@ -24,6 +24,8 @@ COMMAND_PREFIXES = {
     "apt", "apt-get", "service", "journalctl", "chmod", "chown", "pkill", "kill",
     "amber", "amber-server", "ls", "cd", "mkdir", "rm", "cp", "mv", "touch",
     "uv", "pytest", "kubectl", "helm", "terraform", "rsync", "scp", "find",
+    "pg_dump", "pg_restore", "psql", "mysql", "sqlite3", "ufw", "ss", "df",
+    "du", "lsof", "nginx", "certbot",
 }
 
 
@@ -36,6 +38,8 @@ def infer_item_type(payload: str) -> str:
         first_word in COMMAND_PREFIXES
         or " | " in trimmed
         or " && " in trimmed
+        or " > " in trimmed
+        or " >> " in trimmed
         or trimmed.startswith(("./", "$", "~/"))
     ):
         return "command"
