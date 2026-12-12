@@ -34,6 +34,7 @@
     --dot-bookmark: #8fa8c4;
     --dot-snippet: #e5c07b;
     --dot-highlight: #f5a623;
+    --dot-process: #f5a623;
     --dot-ai_chat: #b0a0c4;
     --dot-note: #7a7873;
 
@@ -529,6 +530,10 @@ body {
 
 .type-note::before {
     background: var(--dot-note);
+}
+
+.type-process::before {
+    background: var(--dot-process);
 }
 
 .result-title {
@@ -1310,6 +1315,330 @@ input:focus, select:focus, textarea:focus {
     background: rgba(245, 166, 35, 0.18) !important;
     color: #ffffff !important;
     border-color: rgba(245, 166, 35, 0.5) !important;
+}
+
+/* -----------------------------------------------------------------------------
+   V2 Process Cards, Viewer & Editor Styles
+   ----------------------------------------------------------------------------- */
+.process-card-objective {
+    font-size: 13.5px;
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+
+.process-step-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--bg-code);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.process-step-preview-line {
+    display: flex;
+    gap: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.process-step-preview-num {
+    color: var(--accent);
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.process-objective {
+    font-size: 14.5px;
+    color: #dedcd6;
+    line-height: 1.55;
+    margin-bottom: 8px;
+}
+
+.process-description {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.55;
+    margin-bottom: 10px;
+}
+
+.process-meta-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.process-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 2px 8px;
+}
+
+.process-callout {
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.process-callout-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+}
+
+.process-callout ul {
+    padding-left: 18px;
+    margin: 0;
+}
+
+.process-callout li {
+    margin-bottom: 3px;
+}
+
+.process-prereqs {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+}
+
+.process-prereqs .process-callout-title {
+    color: var(--text-primary);
+}
+
+.process-warnings {
+    background: rgba(245, 166, 35, 0.08);
+    border: 1px solid rgba(245, 166, 35, 0.3);
+    color: #fce7b2;
+}
+
+.process-warnings .process-callout-title {
+    color: var(--accent);
+}
+
+.process-steps-view {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 8px;
+}
+
+.process-step-card {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.process-step-header {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.process-step-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: #0a0a0b;
+    background: var(--accent);
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.process-step-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.process-step-instruction {
+    font-size: 13.5px;
+    color: #dedcd6;
+    line-height: 1.6;
+}
+
+.process-step-cmd-wrap {
+    position: relative;
+}
+
+.process-step-cmd-wrap .payload-box {
+    padding-right: 68px;
+}
+
+.btn-step-copy {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.btn-step-copy:hover {
+    background: rgba(245, 166, 35, 0.2);
+    color: #ffffff;
+    border-color: rgba(245, 166, 35, 0.45);
+}
+
+.process-step-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.process-step-meta-warn {
+    color: #fcd34d;
+}
+
+.process-sources-section {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.process-section-heading {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+}
+
+.process-sources-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.process-source-chip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    text-align: left;
+    width: 100%;
+    color: var(--text-primary);
+}
+
+.process-source-chip:hover {
+    border-color: rgba(245, 166, 35, 0.4);
+    background: rgba(245, 166, 35, 0.06);
+}
+
+.process-source-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.process-source-rel {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-dim);
+}
+
+/* Process Create / Edit Modal */
+.process-form-card {
+    max-width: 680px;
+    max-height: 88vh;
+    overflow-y: auto;
+}
+
+.steps-editor-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.proc-steps-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.proc-step-row {
+    background: #0b0c10;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.proc-step-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.proc-step-row-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+}
+
+.btn-remove-step {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+
+.btn-remove-step:hover {
+    color: #fca5a5;
+}
+
+.proc-step-cmd-input {
+    font-family: var(--font-mono) !important;
+    font-size: 12px !important;
+    color: #a7f3d0 !important;
 }
 
 

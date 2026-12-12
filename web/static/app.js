@@ -52,6 +52,54 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let currentReaderItem = null;
 
+    // Process View & Form Modal elements
+    const btnOpenProcess = document.getElementById("btn-open-process");
+    const modalProcessView = document.getElementById("modal-process-view");
+    const btnProcessViewClose = document.getElementById("btn-process-view-close");
+    const btnProcessCopyMd = document.getElementById("btn-process-copy-md");
+    const btnProcessEdit = document.getElementById("btn-process-edit");
+    const processViewMeta = document.getElementById("process-view-meta");
+    const processViewTitle = document.getElementById("process-view-title");
+    const processViewObjective = document.getElementById("process-view-objective");
+    const processViewDescription = document.getElementById("process-view-description");
+    const processViewPills = document.getElementById("process-view-pills");
+    const processViewPrereqs = document.getElementById("process-view-prereqs");
+    const processViewWarnings = document.getElementById("process-view-warnings");
+    const processViewSteps = document.getElementById("process-view-steps");
+    const processViewSources = document.getElementById("process-view-sources");
+    const processViewSourcesList = document.getElementById("process-view-sources-list");
+
+    const modalProcessForm = document.getElementById("modal-process-form");
+    const formProcess = document.getElementById("form-process");
+    const btnCloseProcessForm = document.getElementById("btn-close-process-form");
+    const btnCancelProcessForm = document.getElementById("btn-cancel-process-form");
+    const btnSubmitProcess = document.getElementById("btn-submit-process");
+    const processFormHeading = document.getElementById("process-form-heading");
+    const procEditId = document.getElementById("proc-edit-id");
+    const procTitle = document.getElementById("proc-title");
+    const procObjective = document.getElementById("proc-objective");
+    const procStepsEditor = document.getElementById("proc-steps-editor");
+    const btnAddStep = document.getElementById("btn-add-step");
+    const btnToggleProcExtra = document.getElementById("btn-toggle-proc-extra");
+    const procExtraFields = document.getElementById("proc-extra-fields");
+    const procEnvironment = document.getElementById("proc-environment");
+    const procCategory = document.getElementById("proc-category");
+    const procTags = document.getElementById("proc-tags");
+    const procDescription = document.getElementById("proc-description");
+    const procPrereqs = document.getElementById("proc-prereqs");
+    const procWarnings = document.getElementById("proc-warnings");
+
+    let currentViewedProcess = null;
+
+    function isAnyModalOpen() {
+        return (
+            !modalIngest.classList.contains("hidden") ||
+            (modalReader && !modalReader.classList.contains("hidden")) ||
+            (modalProcessView && !modalProcessView.classList.contains("hidden")) ||
+            (modalProcessForm && !modalProcessForm.classList.contains("hidden"))
+        );
+    }
+
     const typeColors = {
         command: "var(--dot-command)",
         bookmark: "var(--dot-bookmark)",
@@ -199,39 +247,49 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Keyboard Shortcuts
     document.addEventListener("keydown", (e) => {
+        const modalOpen = isAnyModalOpen();
+        const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+
         // Focus search with '/'
-        if (e.key === "/" && document.activeElement !== searchInput && modalIngest.classList.contains("hidden")) {
+        if (e.key === "/" && document.activeElement !== searchInput && !modalOpen) {
             e.preventDefault();
             searchInput.focus();
             searchInput.select();
         }
 
         // Open quick ingest with 'i'
-        if ((e.key === "i" || e.key === "I") && 
-            document.activeElement !== searchInput && 
-            modalIngest.classList.contains("hidden") && 
-            (!modalReader || modalReader.classList.contains("hidden")) &&
-            !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+        if ((e.key === "i" || e.key === "I") && document.activeElement !== searchInput && !modalOpen && !inField) {
             e.preventDefault();
             openModal();
         }
 
+        // Open new process form with 'p'
+        if ((e.key === "p" || e.key === "P") && document.activeElement !== searchInput && !modalOpen && !inField) {
+            e.preventDefault();
+            openProcessForm(null);
+        }
+
         // Open Reader view with 'r' when item selected in results
-        if ((e.key === "r" || e.key === "R") &&
-            document.activeElement !== searchInput && 
-            modalIngest.classList.contains("hidden") && 
-            (!modalReader || modalReader.classList.contains("hidden")) &&
-            !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+        if ((e.key === "r" || e.key === "R") && document.activeElement !== searchInput && !modalOpen && !inField) {
             if (selectedIndex >= 0 && selectedIndex < currentResults.length) {
+                const sel = currentResults[selectedIndex];
                 e.preventDefault();
-                openReader(currentResults[selectedIndex]);
+                if (sel.record_kind === "process" || sel.type === "process") {
+                    openProcessView(sel.id);
+                } else {
+                    openReader(sel);
+                }
             }
         }
 
-        // Clear or close modal with Esc
+        // Clear or close active modal with Esc
         if (e.key === "Escape") {
-            if (modalReader && !modalReader.classList.contains("hidden")) {
+            if (modalProcessForm && !modalProcessForm.classList.contains("hidden")) {
+                closeProcessForm();
+            } else if (modalReader && !modalReader.classList.contains("hidden")) {
                 closeReader();
+            } else if (modalProcessView && !modalProcessView.classList.contains("hidden")) {
+                closeProcessView();
             } else if (!modalIngest.classList.contains("hidden")) {
                 closeModal();
             } else if (searchInput.value) {
@@ -241,6 +299,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 loadRecentItems();
             }
         }
+
+        if (modalOpen) return;
 
         // Navigate search results
         if (e.key === "ArrowDown") {
@@ -373,8 +433,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // Core Fetch Functions
     async function performSearch(query, itemType) {
         let url = `/api/search?q=${encodeURIComponent(query)}&limit=25`;
-        if (itemType) {
-            url += `&type=${encodeURIComponent(itemType)}`;
+        if (itemType === "process") {
+            url += `&scope=processes`;
+        } else if (!itemType) {
+            url += `&scope=all`;
+        } else {
+            url += `&scope=knowledge&type=${encodeURIComponent(itemType)}`;
         }
 
         try {
@@ -398,17 +462,38 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function loadRecentItems() {
-        let url = `/api/items?limit=20`;
-        if (currentFilter) {
-            url += `&type=${encodeURIComponent(currentFilter)}`;
-        }
-
         try {
-            const res = await fetch(url);
-            const data = await res.json();
-            currentResults = data.items || [];
-            selectedIndex = -1;
+            if (currentFilter === "process") {
+                const res = await fetch("/api/processes?limit=25");
+                const data = await res.json();
+                currentResults = (data.processes || []).map(p => ({
+                    ...p,
+                    record_kind: "process",
+                    type: "process"
+                }));
+            } else if (!currentFilter) {
+                const [itemsRes, procsRes] = await Promise.all([
+                    fetch("/api/items?limit=20"),
+                    fetch("/api/processes?limit=10")
+                ]);
+                const itemsData = await itemsRes.json();
+                const procsData = await procsRes.json();
+                const normItems = (itemsData.items || []).map(i => ({ ...i, record_kind: "knowledge" }));
+                const normProcs = (procsData.processes || []).map(p => ({
+                    ...p,
+                    record_kind: "process",
+                    type: "process"
+                }));
+                currentResults = [...normItems, ...normProcs]
+                    .sort((a, b) => (b.updated_at || b.created_at || 0) - (a.updated_at || a.created_at || 0))
+                    .slice(0, 25);
+            } else {
+                const res = await fetch(`/api/items?limit=20&type=${encodeURIComponent(currentFilter)}`);
+                const data = await res.json();
+                currentResults = (data.items || []).map(i => ({ ...i, record_kind: "knowledge" }));
+            }
 
+            selectedIndex = -1;
             renderResults(currentResults, true);
             searchMeta.classList.add("hidden");
             publicFallback.classList.add("hidden");
@@ -423,10 +508,14 @@ document.addEventListener("DOMContentLoaded", () => {
             const res = await fetch("/api/stats");
             const data = await res.json();
             const statsText = document.getElementById("stats-text");
+            const procCount = data.total_processes || 0;
+            const label = procCount > 0
+                ? `${data.total_items} records · ${procCount} ${procCount === 1 ? "process" : "processes"}`
+                : `${data.total_items} memory records`;
             if (statsText) {
-                statsText.textContent = `${data.total_items} memory records`;
+                statsText.textContent = label;
             } else if (statsCounter) {
-                statsCounter.textContent = `${data.total_items} memory records`;
+                statsCounter.textContent = label;
             }
         } catch (err) {
             const statsText = document.getElementById("stats-text");
@@ -468,9 +557,99 @@ document.addEventListener("DOMContentLoaded", () => {
 
         items.forEach((item, idx) => {
             const isHero = !isRecent && idx === 0;
+            const isProcess = item.record_kind === "process" || item.type === "process";
             const card = document.createElement("div");
             card.className = `result-card ${isHero ? "hero-card" : ""} ${idx === selectedIndex ? "selected" : ""}`;
             card.dataset.index = idx;
+
+            if (isProcess) {
+                const tags = item.tags ? item.tags.split(",").map(t => `<span class="tag-item">${escapeHtml(t.trim())}</span>`).join("") : "";
+                const stepCount = item.step_count != null ? item.step_count : (item.steps ? item.steps.length : 0);
+                let stepPreviewHtml = "";
+                if (item.steps && item.steps.length > 0) {
+                    const previewLines = item.steps.slice(0, 2).map(s => `
+                        <div class="process-step-preview-line">
+                            <span class="process-step-preview-num">${s.step_order}.</span>
+                            <span>${escapeHtml(s.command || s.title || s.instruction)}</span>
+                        </div>
+                    `).join("");
+                    stepPreviewHtml = `<div class="process-step-preview">${previewLines}</div>`;
+                }
+
+                const openBtnHtml = isHero
+                    ? `<button class="btn-card-action btn-hero-action btn-open-proc" data-id="${item.id}">Open <span class="action-keycap">↵</span></button>`
+                    : `<button class="btn-card-action btn-reader-pill btn-open-proc" data-id="${item.id}">Open ↵</button>`;
+
+                card.innerHTML = `
+                    <div class="result-header">
+                        <div class="result-title-area">
+                            ${isHero ? `<span class="hero-badge">Direct Answer</span>` : ""}
+                            <span class="type-badge type-process">process</span>
+                            <span class="result-title">${escapeHtml(item.title)}</span>
+                        </div>
+                        <div class="result-actions">
+                            ${openBtnHtml}
+                            <button class="btn-card-action btn-delete" data-id="${item.id}">Delete ×</button>
+                        </div>
+                    </div>
+
+                    <div class="process-card-objective">${escapeHtml(item.objective || "")}</div>
+                    ${stepPreviewHtml}
+
+                    <div class="result-footer">
+                        <div class="meta-tags">
+                            <span class="tag-item">${stepCount} ${stepCount === 1 ? "step" : "steps"}</span>
+                            ${item.category ? `<span class="tag-item">${escapeHtml(item.category)}</span>` : ""}
+                            ${tags}
+                            ${item.environment ? `<span class="dim">${escapeHtml(item.environment)}</span>` : ""}
+                        </div>
+                        <div class="meta-usage">
+                            <span class="dim">v${item.version || 1}${item.use_count > 0 ? ` · Used ${item.use_count}x` : ""}</span>
+                        </div>
+                    </div>
+                `;
+
+                const openProcBtn = card.querySelector(".btn-open-proc");
+                if (openProcBtn) {
+                    openProcBtn.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        openProcessView(item.id);
+                    });
+                }
+
+                const deleteBtn = card.querySelector(".btn-delete");
+                if (deleteBtn) {
+                    let confirmTimer = null;
+                    deleteBtn.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        if (deleteBtn.classList.contains("confirming")) {
+                            clearTimeout(confirmTimer);
+                            deleteProcess(item.id);
+                            return;
+                        }
+                        deleteBtn.classList.add("confirming");
+                        deleteBtn.textContent = "Confirm ×";
+                        confirmTimer = setTimeout(() => {
+                            deleteBtn.classList.remove("confirming");
+                            deleteBtn.textContent = "Delete ×";
+                        }, 3000);
+                    });
+                }
+
+                card.addEventListener("click", () => {
+                    const sel = window.getSelection();
+                    if (sel && sel.toString().trim().length > 0) return;
+                    selectedIndex = idx;
+                    updateCardSelection();
+                });
+
+                card.addEventListener("dblclick", () => {
+                    openProcessView(item.id);
+                });
+
+                resultsContainer.appendChild(card);
+                return;
+            }
 
             const isCode = item.type === "command" || item.type === "snippet";
             const isHighlight = item.type === "highlight";
@@ -603,6 +782,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function triggerPrimaryAction(item) {
         if (!item) return;
+        if (item.record_kind === "process" || item.type === "process") {
+            openProcessView(item.id);
+            return;
+        }
         const isCode = item.type === "command" || item.type === "snippet";
         const isHighlight = item.type === "highlight";
         if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
@@ -968,6 +1151,416 @@ document.addEventListener("DOMContentLoaded", () => {
                 btnReaderScrape.disabled = false;
                 btnReaderScrape.textContent = "Retry Fetch";
                 showToast("Connection error");
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // V2 Process View, Create/Edit & Delete
+    // -------------------------------------------------------------------------
+    async function deleteProcess(processId) {
+        try {
+            const res = await fetch(`/api/processes/${processId}`, { method: "DELETE" });
+            if (res.ok) {
+                showToast("Process deleted (linked sources preserved)");
+                fetchStats();
+                if (currentQuery.length > 0) {
+                    performSearch(currentQuery, currentFilter);
+                } else {
+                    loadRecentItems();
+                }
+            } else {
+                showToast("Failed to delete process");
+            }
+        } catch (err) {
+            console.error("Delete process error:", err);
+            showToast("Error connecting to daemon");
+        }
+    }
+
+    function formatProcessMarkdown(proc) {
+        const lines = [`# ${proc.title}`, "", `**Objective:** ${proc.objective}`];
+        if (proc.description) lines.push("", proc.description);
+        if (proc.environment) lines.push("", `**Environment:** ${proc.environment}`);
+        if (proc.prerequisites && proc.prerequisites.length) {
+            lines.push("", "## Prerequisites");
+            proc.prerequisites.forEach(p => lines.push(`- ${p}`));
+        }
+        if (proc.warnings && proc.warnings.length) {
+            lines.push("", "## Warnings");
+            proc.warnings.forEach(w => lines.push(`- ${w}`));
+        }
+        lines.push("", "## Steps");
+        (proc.steps || []).forEach(s => {
+            const heading = s.title ? `**${s.title}** — ` : "";
+            lines.push("", `${s.step_order}. ${heading}${s.instruction}`);
+            if (s.command) {
+                lines.push("```bash", s.command, "```");
+            }
+            if (s.expected_result) lines.push(`   - Expected: ${s.expected_result}`);
+            if (s.validation) lines.push(`   - Validate: ${s.validation}`);
+            if (s.warning) lines.push(`   - Warning: ${s.warning}`);
+            if (s.recovery) lines.push(`   - Recovery: ${s.recovery}`);
+        });
+        return lines.join("\n");
+    }
+
+    async function openProcessView(processId) {
+        if (!modalProcessView) return;
+        try {
+            const res = await fetch(`/api/processes/${processId}?include_sources=true`);
+            if (!res.ok) {
+                showToast("Could not load process");
+                return;
+            }
+            const proc = await res.json();
+            currentViewedProcess = proc;
+            lastFocusedBeforeModal = document.activeElement;
+
+            const steps = proc.steps || [];
+            processViewMeta.textContent = `v${proc.version || 1} · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+            processViewTitle.textContent = proc.title;
+            processViewObjective.textContent = proc.objective;
+
+            if (proc.description) {
+                processViewDescription.textContent = proc.description;
+                processViewDescription.classList.remove("hidden");
+            } else {
+                processViewDescription.classList.add("hidden");
+            }
+
+            // Metadata pills
+            const pills = [];
+            if (proc.category) pills.push(`<span class="process-pill">${escapeHtml(proc.category)}</span>`);
+            if (proc.environment) pills.push(`<span class="process-pill">${escapeHtml(proc.environment)}</span>`);
+            if (proc.tags) {
+                proc.tags.split(",").map(t => t.trim()).filter(Boolean).forEach(t => {
+                    pills.push(`<span class="process-pill">#${escapeHtml(t)}</span>`);
+                });
+            }
+            processViewPills.innerHTML = pills.join("");
+
+            // Prerequisites
+            if (proc.prerequisites && proc.prerequisites.length > 0) {
+                processViewPrereqs.innerHTML = `
+                    <div class="process-callout-title">Prerequisites</div>
+                    <ul>${proc.prerequisites.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
+                `;
+                processViewPrereqs.classList.remove("hidden");
+            } else {
+                processViewPrereqs.classList.add("hidden");
+            }
+
+            // Global warnings
+            if (proc.warnings && proc.warnings.length > 0) {
+                processViewWarnings.innerHTML = `
+                    <div class="process-callout-title">Warnings</div>
+                    <ul>${proc.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul>
+                `;
+                processViewWarnings.classList.remove("hidden");
+            } else {
+                processViewWarnings.classList.add("hidden");
+            }
+
+            // Ordered step cards
+            processViewSteps.innerHTML = "";
+            steps.forEach((step) => {
+                const card = document.createElement("div");
+                card.className = "process-step-card";
+
+                let cmdBlock = "";
+                if (step.command) {
+                    const highlighted = window.AmberHighlighter
+                        ? window.AmberHighlighter.highlight(step.command.trim(), { type: "command" })
+                        : escapeHtml(step.command.trim());
+                    cmdBlock = `
+                        <div class="process-step-cmd-wrap">
+                            <div class="payload-box">${highlighted}</div>
+                            <button type="button" class="btn-step-copy">Copy</button>
+                        </div>
+                    `;
+                }
+
+                const metaLines = [];
+                if (step.expected_result) metaLines.push(`<div><strong>Expected:</strong> ${escapeHtml(step.expected_result)}</div>`);
+                if (step.validation) metaLines.push(`<div><strong>Validate:</strong> ${escapeHtml(step.validation)}</div>`);
+                if (step.warning) metaLines.push(`<div class="process-step-meta-warn"><strong>Warning:</strong> ${escapeHtml(step.warning)}</div>`);
+                if (step.recovery) metaLines.push(`<div><strong>Recovery:</strong> ${escapeHtml(step.recovery)}</div>`);
+
+                card.innerHTML = `
+                    <div class="process-step-header">
+                        <span class="process-step-num">${step.step_order}</span>
+                        <span class="process-step-title">${escapeHtml(step.title || `Step ${step.step_order}`)}</span>
+                    </div>
+                    <div class="process-step-instruction">${escapeHtml(step.instruction)}</div>
+                    ${cmdBlock}
+                    ${metaLines.length ? `<div class="process-step-meta">${metaLines.join("")}</div>` : ""}
+                `;
+
+                const copyBtn = card.querySelector(".btn-step-copy");
+                if (copyBtn && step.command) {
+                    copyBtn.addEventListener("click", () => {
+                        copyToClipboard(step.command.trim(), null);
+                    });
+                }
+
+                processViewSteps.appendChild(card);
+            });
+
+            // Linked Original Sources -> click to open in Offline Reader View
+            const sources = proc.sources || [];
+            if (sources.length > 0) {
+                processViewSourcesList.innerHTML = "";
+                sources.forEach((src) => {
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "process-source-chip";
+                    btn.innerHTML = `
+                        <span class="process-source-main">
+                            <span class="type-badge type-${escapeHtml(src.type)}">${escapeHtml(src.type)}</span>
+                            <span>${escapeHtml(src.title)}</span>
+                        </span>
+                        <span class="process-source-rel">${escapeHtml(src.relationship || "source")} ↗</span>
+                    `;
+                    btn.addEventListener("click", async () => {
+                        try {
+                            const r = await fetch(`/api/items/${src.item_id}`);
+                            if (r.ok) {
+                                const fullItem = await r.json();
+                                openReader(fullItem);
+                            } else {
+                                showToast("Source item not found");
+                            }
+                        } catch (_) {
+                            showToast("Could not load source item");
+                        }
+                    });
+                    processViewSourcesList.appendChild(btn);
+                });
+                processViewSources.classList.remove("hidden");
+            } else {
+                processViewSources.classList.add("hidden");
+            }
+
+            modalProcessView.classList.remove("hidden");
+            if (btnProcessViewClose) btnProcessViewClose.focus();
+
+            // Record usage in background
+            fetch(`/api/processes/${processId}/touch`, { method: "POST" }).catch(() => {});
+        } catch (err) {
+            console.error("Open process error:", err);
+            showToast("Error loading process");
+        }
+    }
+
+    function closeProcessView() {
+        if (!modalProcessView) return;
+        modalProcessView.classList.add("hidden");
+        currentViewedProcess = null;
+        if (lastFocusedBeforeModal) {
+            lastFocusedBeforeModal.focus();
+            lastFocusedBeforeModal = null;
+        }
+    }
+
+    function addProcessStepRow(stepData = {}) {
+        if (!procStepsEditor) return;
+        const idx = procStepsEditor.children.length + 1;
+        const row = document.createElement("div");
+        row.className = "proc-step-row";
+        row.innerHTML = `
+            <div class="proc-step-row-top">
+                <span class="proc-step-row-label">Step ${idx}</span>
+                <button type="button" class="btn-remove-step" title="Remove step">Remove ×</button>
+            </div>
+            <input type="text" class="proc-step-title-input" placeholder="Step heading (optional)" value="${escapeHtml(stepData.title || "")}">
+            <textarea class="proc-step-instruction-input" rows="2" placeholder="Instruction (required)" required>${escapeHtml(stepData.instruction || "")}</textarea>
+            <input type="text" class="proc-step-cmd-input" placeholder="Command or snippet (optional)" value="${escapeHtml(stepData.command || "")}">
+        `;
+
+        const rmBtn = row.querySelector(".btn-remove-step");
+        rmBtn.addEventListener("click", () => {
+            if (procStepsEditor.children.length <= 1) {
+                showToast("A process needs at least one step");
+                return;
+            }
+            row.remove();
+            Array.from(procStepsEditor.children).forEach((child, i) => {
+                const lbl = child.querySelector(".proc-step-row-label");
+                if (lbl) lbl.textContent = `Step ${i + 1}`;
+            });
+        });
+
+        procStepsEditor.appendChild(row);
+    }
+
+    function openProcessForm(existingProc = null) {
+        if (!modalProcessForm) return;
+        lastFocusedBeforeModal = document.activeElement;
+        formProcess.reset();
+        procStepsEditor.innerHTML = "";
+
+        if (existingProc) {
+            processFormHeading.textContent = "Edit Process";
+            procEditId.value = existingProc.id;
+            procTitle.value = existingProc.title || "";
+            procObjective.value = existingProc.objective || "";
+            procEnvironment.value = existingProc.environment || "";
+            procCategory.value = existingProc.category || "";
+            procTags.value = existingProc.tags || "";
+            procDescription.value = existingProc.description || "";
+            procPrereqs.value = (existingProc.prerequisites || []).join("\n");
+            procWarnings.value = (existingProc.warnings || []).join("\n");
+
+            const steps = existingProc.steps && existingProc.steps.length ? existingProc.steps : [{}];
+            steps.forEach(s => addProcessStepRow(s));
+
+            const hasExtra = existingProc.environment || existingProc.category || existingProc.tags ||
+                existingProc.description || (existingProc.prerequisites && existingProc.prerequisites.length) ||
+                (existingProc.warnings && existingProc.warnings.length);
+            if (hasExtra) {
+                procExtraFields.classList.remove("hidden");
+                btnToggleProcExtra.textContent = "− Hide additional options";
+            } else {
+                procExtraFields.classList.add("hidden");
+                btnToggleProcExtra.textContent = "+ Add environment, prerequisites, warnings, or tags (optional)";
+            }
+        } else {
+            processFormHeading.textContent = "New Process";
+            procEditId.value = "";
+            addProcessStepRow({});
+            procExtraFields.classList.add("hidden");
+            btnToggleProcExtra.textContent = "+ Add environment, prerequisites, warnings, or tags (optional)";
+        }
+
+        modalProcessForm.classList.remove("hidden");
+        procTitle.focus();
+    }
+
+    function closeProcessForm() {
+        if (!modalProcessForm) return;
+        modalProcessForm.classList.add("hidden");
+        if (lastFocusedBeforeModal) {
+            lastFocusedBeforeModal.focus();
+            lastFocusedBeforeModal = null;
+        }
+    }
+
+    if (btnOpenProcess) {
+        btnOpenProcess.addEventListener("click", () => openProcessForm(null));
+    }
+    if (btnProcessViewClose) {
+        btnProcessViewClose.addEventListener("click", closeProcessView);
+    }
+    if (modalProcessView) {
+        modalProcessView.addEventListener("click", (e) => {
+            if (e.target === modalProcessView) closeProcessView();
+        });
+    }
+    if (btnProcessCopyMd) {
+        btnProcessCopyMd.addEventListener("click", () => {
+            if (!currentViewedProcess) return;
+            copyToClipboard(formatProcessMarkdown(currentViewedProcess), null);
+        });
+    }
+    if (btnProcessEdit) {
+        btnProcessEdit.addEventListener("click", () => {
+            if (!currentViewedProcess) return;
+            const procToEdit = currentViewedProcess;
+            closeProcessView();
+            openProcessForm(procToEdit);
+        });
+    }
+
+    if (btnCloseProcessForm) btnCloseProcessForm.addEventListener("click", closeProcessForm);
+    if (btnCancelProcessForm) btnCancelProcessForm.addEventListener("click", closeProcessForm);
+    if (modalProcessForm) {
+        modalProcessForm.addEventListener("click", (e) => {
+            if (e.target === modalProcessForm) closeProcessForm();
+        });
+    }
+    if (btnAddStep) {
+        btnAddStep.addEventListener("click", () => addProcessStepRow({}));
+    }
+    if (btnToggleProcExtra && procExtraFields) {
+        btnToggleProcExtra.addEventListener("click", () => {
+            const isHidden = procExtraFields.classList.toggle("hidden");
+            btnToggleProcExtra.textContent = isHidden
+                ? "+ Add environment, prerequisites, warnings, or tags (optional)"
+                : "− Hide additional options";
+        });
+    }
+
+    if (formProcess) {
+        formProcess.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const titleVal = procTitle.value.trim();
+            const objVal = procObjective.value.trim();
+            if (!titleVal || !objVal) return;
+
+            const stepRows = Array.from(procStepsEditor.querySelectorAll(".proc-step-row"));
+            const steps = stepRows.map((row) => ({
+                title: row.querySelector(".proc-step-title-input").value.trim() || null,
+                instruction: row.querySelector(".proc-step-instruction-input").value.trim(),
+                command: row.querySelector(".proc-step-cmd-input").value.trim() || null
+            })).filter(s => s.instruction);
+
+            if (steps.length === 0) {
+                showToast("Add at least one step instruction");
+                return;
+            }
+
+            const splitLines = (txt) => txt.split("\n").map(l => l.trim()).filter(Boolean);
+            const prereqs = splitLines(procPrereqs.value);
+            const warns = splitLines(procWarnings.value);
+
+            const body = {
+                title: titleVal,
+                objective: objVal,
+                steps,
+                description: procDescription.value.trim() || null,
+                environment: procEnvironment.value.trim() || null,
+                category: procCategory.value.trim() || null,
+                tags: procTags.value.trim() || null,
+                prerequisites: prereqs.length ? prereqs : null,
+                warnings: warns.length ? warns : null
+            };
+
+            const editId = procEditId.value.trim();
+            const url = editId ? `/api/processes/${editId}` : "/api/processes";
+            const method = editId ? "PATCH" : "POST";
+            if (editId) {
+                body.replace_steps = true;
+            }
+
+            btnSubmitProcess.disabled = true;
+            btnSubmitProcess.textContent = "Saving...";
+            try {
+                const res = await fetch(url, {
+                    method,
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                if (res.ok) {
+                    const saved = await res.json();
+                    showToast(editId ? `Updated: ${saved.title}` : `Created: ${saved.title}`);
+                    closeProcessForm();
+                    fetchStats();
+                    if (currentQuery.length > 0) {
+                        performSearch(currentQuery, currentFilter);
+                    } else {
+                        loadRecentItems();
+                    }
+                } else {
+                    const errData = await res.json().catch(() => ({}));
+                    showToast(errData.detail || "Failed to save process");
+                }
+            } catch (err) {
+                console.error("Save process error:", err);
+                showToast("Error connecting to daemon");
+            } finally {
+                btnSubmitProcess.disabled = false;
+                btnSubmitProcess.innerHTML = `Save Process <span class="action-keycap">↵</span>`;
             }
         });
     }

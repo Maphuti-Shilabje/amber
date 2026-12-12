@@ -28,6 +28,7 @@
                     <span class="status-dot"></span>
                     <span id="stats-text">0 items</span>
                 </span>
+                <button id="btn-open-process" class="btn btn-secondary">+ Process</button>
                 <button id="btn-open-ingest" class="btn btn-secondary">+ Ingest</button>
             </div>
         </header>
@@ -51,6 +52,7 @@
                 <!-- Filter Chips -->
                 <div class="filter-chips">
                     <button class="chip active" data-type="">All</button>
+                    <button class="chip" data-type="process">Processes</button>
                     <button class="chip" data-type="command">Commands</button>
                     <button class="chip" data-type="bookmark">Bookmarks</button>
                     <button class="chip" data-type="highlight">Highlights</button>
@@ -196,6 +198,119 @@
                         <button type="button" id="btn-reader-scrape" class="btn btn-primary">Fetch Offline Content Now</button>
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <!-- Process View Modal -->
+        <div id="modal-process-view" class="modal-overlay hidden">
+            <div class="reader-container process-view-container">
+                <div class="reader-toolbar">
+                    <div class="reader-toolbar-left">
+                        <span class="reader-badge process-badge">Process</span>
+                        <span id="process-view-meta" class="reader-meta-item"></span>
+                    </div>
+                    <div class="reader-toolbar-right">
+                        <button type="button" id="btn-process-copy-md" class="btn-reader-action" title="Copy process as Markdown">Copy MD</button>
+                        <button type="button" id="btn-process-edit" class="btn-reader-action" title="Edit process">Edit</button>
+                        <button type="button" id="btn-process-view-close" class="btn-close" title="Close (Esc)">×</button>
+                    </div>
+                </div>
+
+                <div class="reader-body">
+                    <header class="reader-article-header">
+                        <h1 id="process-view-title" class="reader-title"></h1>
+                        <p id="process-view-objective" class="process-objective"></p>
+                        <p id="process-view-description" class="process-description hidden"></p>
+                        <div id="process-view-pills" class="process-meta-pills"></div>
+                    </header>
+
+                    <div id="process-view-prereqs" class="process-callout process-prereqs hidden"></div>
+                    <div id="process-view-warnings" class="process-callout process-warnings hidden"></div>
+
+                    <div id="process-view-steps" class="process-steps-view">
+                        <!-- Ordered step cards injected via JS -->
+                    </div>
+
+                    <div id="process-view-sources" class="process-sources-section hidden">
+                        <h3 class="process-section-heading">Linked Original Sources</h3>
+                        <div id="process-view-sources-list" class="process-sources-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Lightweight Process Create / Edit Modal -->
+        <div id="modal-process-form" class="modal-overlay hidden">
+            <div class="modal-card process-form-card">
+                <div class="modal-header">
+                    <div class="modal-title-area">
+                        <h3 id="process-form-heading">New Process</h3>
+                        <span class="modal-subtitle">Reusable step-by-step technical runbook</span>
+                    </div>
+                    <button type="button" id="btn-close-process-form" class="btn-close">×</button>
+                </div>
+                <form id="form-process" class="modal-form">
+                    <input type="hidden" id="proc-edit-id" value="">
+
+                    <div class="form-group">
+                        <label for="proc-title">Title</label>
+                        <input type="text" id="proc-title" placeholder="e.g. Diagnose High Disk Usage on Ubuntu" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="proc-objective">Objective</label>
+                        <input type="text" id="proc-objective" placeholder="e.g. Identify and safely reclaim space on a full root volume" required>
+                    </div>
+
+                    <div class="form-group">
+                        <div class="steps-editor-header">
+                            <label>Ordered Steps</label>
+                            <button type="button" id="btn-add-step" class="btn-toggle-extra">+ Add Step</button>
+                        </div>
+                        <div id="proc-steps-editor" class="proc-steps-editor">
+                            <!-- Dynamic step rows -->
+                        </div>
+                    </div>
+
+                    <div class="extra-fields-accordion">
+                        <button type="button" id="btn-toggle-proc-extra" class="btn-toggle-extra">+ Add environment, prerequisites, warnings, or tags (optional)</button>
+                        <div id="proc-extra-fields" class="extra-fields hidden">
+                            <div class="form-row">
+                                <div class="form-group flex-1">
+                                    <label for="proc-environment">Environment</label>
+                                    <input type="text" id="proc-environment" placeholder="Ubuntu 24.04, Docker 26+">
+                                </div>
+                                <div class="form-group flex-1">
+                                    <label for="proc-category">Category</label>
+                                    <input type="text" id="proc-category" placeholder="infrastructure, troubleshooting">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="proc-tags">Tags</label>
+                                <input type="text" id="proc-tags" placeholder="ubuntu, disk, linux">
+                            </div>
+                            <div class="form-group">
+                                <label for="proc-description">Description</label>
+                                <textarea id="proc-description" rows="2" placeholder="Optional overview or context"></textarea>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group flex-1">
+                                    <label for="proc-prereqs">Prerequisites (one per line)</label>
+                                    <textarea id="proc-prereqs" rows="2" placeholder="SSH access with sudo"></textarea>
+                                </div>
+                                <div class="form-group flex-1">
+                                    <label for="proc-warnings">Global Warnings (one per line)</label>
+                                    <textarea id="proc-warnings" rows="2" placeholder="Do not delete open log files blindly"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-actions">
+                        <button type="button" id="btn-cancel-process-form" class="btn btn-secondary">Cancel</button>
+                        <button type="submit" id="btn-submit-process" class="btn btn-primary">Save Process <span class="action-keycap">↵</span></button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
