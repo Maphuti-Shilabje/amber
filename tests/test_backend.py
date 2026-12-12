@@ -105,13 +105,17 @@ def test_non_matching_query_returns_empty():
 
 def test_export_and_import_api():
     client = TestClient(app)
-    # Ensure export endpoint succeeds
+    # Ensure export endpoint succeeds (defaults to v2, supports v1)
     res = client.get("/api/export")
     assert res.status_code == 200
     data = res.json()
     assert "items" in data
-    assert data["version"] == 1
+    assert data["version"] == 2
     assert data["total_items"] >= 0
+
+    res_v1 = client.get("/api/export?version=1")
+    assert res_v1.status_code == 200
+    assert res_v1.json()["version"] == 1
 
     # Test importing a new item
     import_payload = {

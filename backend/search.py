@@ -6,10 +6,10 @@ import threading
 import gc
 from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
-from fastembed import TextEmbedding
 
 from backend.config import (
     EMBEDDING_MODEL,
+    EMBEDDING_CACHE_DIR,
     MODEL_IDLE_TIMEOUT_SEC,
     MIN_VECTOR_SIMILARITY,
     RRF_K,
@@ -28,11 +28,16 @@ from backend.config import (
     FTS_SNIPPET_WORDS_PAYLOAD,
     DEFAULT_SEARCH_LIMIT,
 )
-from backend.db import get_db, get_all_embeddings, get_item
+from backend.db import (
+    get_db,
+    get_all_embeddings,
+    get_all_process_embeddings,
+    get_item,
+)
 
 logger = logging.getLogger("amber.search")
 
-_embedding_model: Optional[TextEmbedding] = None
+_embedding_model: Any = None
 _model_lock = threading.Lock()
 _last_used_timestamp: float = 0.0
 _cleaner_thread_started: bool = False
@@ -60,11 +65,13 @@ def _schedule_idle_cleanup():
     t.start()
 
 
-def get_embedding_model() -> TextEmbedding:
+def get_embedding_model():
     global _embedding_model
     if _embedding_model is None:
-        logger.info(f"Loading embedding model: {EMBEDDING_MODEL}")
-        _embedding_model = TextEmbedding(model_name=EMBEDDING_MODEL)
+        from fastembed import TextEmbedding
+        EMBEDDING_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        logger.info(f"Loading embedding model: {EMBEDDING_MODEL} (cache: {EMBEDDING_CACHE_DIR})")
+        _embedding_model = TextEmbedding(model_name=EMBEDDING_MODEL, cache_dir=str(EMBEDDING_CACHE_DIR))
     return _embedding_model
 
 
@@ -189,11 +196,12 @@ def hybrid_search(
     query: str,
     item_type: Optional[str] = None,
     limit: int = DEFAULT_SEARCH_LIMIT,
-    k: int = RRF_K
+    k: int = RRF_K,
+    mode: str = "hybrid",
 ) -> List[Dict[str, Any]]:
     """
     Performs hybrid search combining BM25 keyword matching and vector semantic similarity
-    using Reciprocal Rank Fusion (RRF).
+    using Reciprocal Rank Fusion (RRF). Set mode="lexical" for zero-overhead FTS5-only search.
     """
     cleaned_query = query.strip()
     if not cleaned_query:
@@ -203,12 +211,14 @@ def hybrid_search(
     fts_results = search_fts(cleaned_query, limit=FTS_CANDIDATE_LIMIT)
     
     # 2. Vector Search (confidence threshold to prevent false positive noise)
-    try:
-        query_vec = embed_text(cleaned_query)
-        vector_results = search_vectors(query_vec, min_similarity=MIN_VECTOR_SIMILARITY, limit=VECTOR_CANDIDATE_LIMIT)
-    except Exception as e:
-        logger.error(f"Vector search failed: {e}")
-        vector_results = []
+    vector_results: List[Tuple[str, float]] = []
+    if mode != "lexical":
+        try:
+            query_vec = embed_text(cleaned_query)
+            vector_results = search_vectors(query_vec, min_similarity=MIN_VECTOR_SIMILARITY, limit=VECTOR_CANDIDATE_LIMIT)
+        except Exception as e:
+            logger.error(f"Vector search failed: {e}")
+            vector_results = []
 
     # 3. Reciprocal Rank Fusion
     rrf_scores: Dict[str, float] = {}
@@ -263,3 +273,144 @@ def hybrid_search(
     # Sort descending by final score
     final_items.sort(key=lambda x: x["score"], reverse=True)
     return final_items[:limit]
+
+
+# -----------------------------------------------------------------------------
+# V2 Process Search (FTS5 + Vector RRF)
+# -----------------------------------------------------------------------------
+
+def search_processes_fts(
+    query: str,
+    limit: int = FTS_CANDIDATE_LIMIT,
+) -> List[Tuple[str, float, str]]:
+    """Executes BM25 search over processes_fts."""
+    fts_query = sanitize_fts_query(query)
+    if not fts_query:
+        return []
+
+    results: List[Tuple[str, float, str]] = []
+    with get_db() as conn:
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                f"""
+                SELECT
+                    id,
+                    bm25(processes_fts, 6.0, 5.0, 2.0, 4.0, 2.0, 3.0) as rank,
+                    snippet(processes_fts, 1, '<mark>', '</mark>', '...', {FTS_SNIPPET_WORDS_TITLE}) as title_snippet,
+                    snippet(processes_fts, 4, '<mark>', '</mark>', '...', {FTS_SNIPPET_WORDS_PAYLOAD}) as steps_snippet
+                FROM processes_fts
+                WHERE processes_fts MATCH ?
+                ORDER BY rank
+                LIMIT ?;
+                """,
+                (fts_query, limit),
+            )
+            for row in cursor.fetchall():
+                snippet = row["steps_snippet"] or row["title_snippet"] or ""
+                results.append((row["id"], float(row["rank"]), snippet))
+        except Exception as e:
+            logger.warning(f"Process FTS5 query failed for '{fts_query}': {e}")
+
+    return results
+
+
+def search_process_vectors(
+    query_vec: np.ndarray,
+    min_similarity: float = MIN_VECTOR_SIMILARITY,
+    limit: int = VECTOR_CANDIDATE_LIMIT,
+) -> List[Tuple[str, float]]:
+    stored = get_all_process_embeddings(EMBEDDING_MODEL)
+    if not stored:
+        return []
+
+    proc_ids: List[str] = []
+    matrix_rows: List[np.ndarray] = []
+    for pid, blob in stored:
+        proc_ids.append(pid)
+        matrix_rows.append(np.frombuffer(blob, dtype=np.float32))
+
+    if not matrix_rows:
+        return []
+
+    matrix = np.vstack(matrix_rows)
+    scores = np.dot(matrix, query_vec)
+    top_indices = np.argsort(scores)[::-1][:limit]
+    return [(proc_ids[idx], float(scores[idx])) for idx in top_indices if scores[idx] >= min_similarity]
+
+
+def hybrid_search_processes(
+    query: str,
+    category: Optional[str] = None,
+    limit: int = DEFAULT_SEARCH_LIMIT,
+    k: int = RRF_K,
+    mode: str = "hybrid",
+) -> List[Dict[str, Any]]:
+    """Performs BM25 + dense vector RRF search across V2 processes."""
+    cleaned_query = query.strip()
+    if not cleaned_query:
+        return []
+
+    fts_results = search_processes_fts(cleaned_query, limit=FTS_CANDIDATE_LIMIT)
+
+    vector_results: List[Tuple[str, float]] = []
+    if mode != "lexical":
+        try:
+            query_vec = embed_text(cleaned_query)
+            vector_results = search_process_vectors(
+                query_vec,
+                min_similarity=MIN_VECTOR_SIMILARITY,
+                limit=VECTOR_CANDIDATE_LIMIT,
+            )
+        except Exception as e:
+            logger.error(f"Process vector search failed: {e}")
+            vector_results = []
+
+    rrf_scores: Dict[str, float] = {}
+    snippets: Dict[str, str] = {}
+
+    for rank, (pid, _, snippet) in enumerate(fts_results, start=1):
+        rrf_scores[pid] = rrf_scores.get(pid, 0.0) + (1.0 / (k + rank))
+        if snippet:
+            snippets[pid] = snippet
+
+    for rank, (pid, cos_score) in enumerate(vector_results, start=1):
+        weight = float(cos_score) ** VECTOR_SCORE_EXPONENT
+        rrf_scores[pid] = rrf_scores.get(pid, 0.0) + (weight / (k + rank))
+
+    if not rrf_scores:
+        return []
+
+    # Lazy import avoids circular dependency with backend.core.processes
+    from backend.core.processes import get_process
+
+    final_procs: List[Dict[str, Any]] = []
+    q_lower = cleaned_query.lower()
+
+    for pid, base_score in rrf_scores.items():
+        proc = get_process(pid, include_sources=False)
+        if not proc:
+            continue
+        if category and proc.get("category") != category:
+            continue
+
+        score = base_score
+        title_lower = (proc.get("title") or "").lower()
+        obj_lower = (proc.get("objective") or "").lower()
+        if q_lower in title_lower or q_lower in obj_lower:
+            score += SUBSTRING_MATCH_BONUS
+        if title_lower == q_lower or obj_lower == q_lower:
+            score += EXACT_MATCH_BONUS
+
+        use_count = proc.get("use_count", 0) or 0
+        if use_count > 0:
+            score += USAGE_BOOST_MULTIPLIER * math.log(1 + use_count)
+
+        proc["record_kind"] = "process"
+        proc["type"] = "process"
+        proc["score"] = round(score, 5)
+        proc["highlight"] = snippets.get(pid, "")
+        final_procs.append(proc)
+
+    final_procs.sort(key=lambda x: x["score"], reverse=True)
+    return final_procs[:limit]

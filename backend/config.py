@@ -31,6 +31,7 @@ DB_BUSY_TIMEOUT_MS = int(os.environ.get("AMBER_DB_BUSY_TIMEOUT_MS", "5000"))
 # Embedding Model Settings
 # -----------------------------------------------------------------------------
 EMBEDDING_MODEL = os.environ.get("AMBER_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+EMBEDDING_CACHE_DIR = Path(os.environ.get("AMBER_MODEL_CACHE_DIR", str(DATA_DIR / "models")))
 EMBEDDING_DIM = int(os.environ.get("AMBER_EMBED_DIM", "384"))
 EMBED_TEXT_TRUNCATE_CHARS = int(os.environ.get("AMBER_EMBED_TRUNCATE_CHARS", "2000"))
 

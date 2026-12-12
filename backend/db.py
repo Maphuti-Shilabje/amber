@@ -98,6 +98,93 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_items_created_at ON items(created_at DESC);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_items_last_used ON items(last_used_at DESC);")
 
+        # 5. V2 Schema Metadata
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS schema_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        """)
+        cursor.execute("""
+        INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '2');
+        """)
+
+        # 6. V2 Processes & Ordered Steps
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS processes (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            objective TEXT NOT NULL,
+            description TEXT,
+            prerequisites TEXT,
+            environment TEXT,
+            warnings TEXT,
+            tags TEXT,
+            category TEXT,
+            version INTEGER DEFAULT 1,
+            use_count INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            last_used_at INTEGER
+        );
+        """)
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS process_steps (
+            id TEXT PRIMARY KEY,
+            process_id TEXT NOT NULL REFERENCES processes(id) ON DELETE CASCADE,
+            step_order INTEGER NOT NULL,
+            title TEXT,
+            instruction TEXT NOT NULL,
+            command TEXT,
+            expected_result TEXT,
+            warning TEXT,
+            validation TEXT,
+            recovery TEXT,
+            UNIQUE(process_id, step_order)
+        );
+        """)
+
+        # 7. V2 Process FTS5 & Embeddings
+        cursor.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS processes_fts USING fts5(
+            id UNINDEXED,
+            title,
+            objective,
+            description,
+            steps_text,
+            environment,
+            tags,
+            tokenize = 'porter unicode61'
+        );
+        """)
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS process_embeddings (
+            process_id TEXT PRIMARY KEY REFERENCES processes(id) ON DELETE CASCADE,
+            model TEXT NOT NULL,
+            embedding BLOB NOT NULL
+        );
+        """)
+
+        # 8. V2 Source Attribution & Lineage (many-to-many between processes and knowledge items)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS process_sources (
+            process_id TEXT NOT NULL REFERENCES processes(id) ON DELETE CASCADE,
+            item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+            relationship TEXT DEFAULT 'derived_from',
+            excerpt TEXT,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (process_id, item_id)
+        );
+        """)
+
+        # V2 Indexes
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_process_steps_order ON process_steps(process_id, step_order ASC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_processes_created_at ON processes(created_at DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_processes_category ON processes(category);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_process_sources_item ON process_sources(item_id);")
+
 
 def upsert_item(
     item_id: str,
@@ -214,4 +301,106 @@ def get_all_embeddings(model: str) -> List[Tuple[str, bytes]]:
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT item_id, embedding FROM embeddings WHERE model = ?;", (model,))
+        return cursor.fetchall()
+
+
+# -----------------------------------------------------------------------------
+# V2 Process Storage Helpers
+# -----------------------------------------------------------------------------
+
+def get_schema_version() -> int:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM schema_meta WHERE key = 'schema_version';")
+        row = cursor.fetchone()
+        if not row:
+            return 1
+        try:
+            return int(row["value"])
+        except (TypeError, ValueError):
+            return 1
+
+
+def refresh_process_fts(conn: sqlite3.Connection, process_id: str) -> None:
+    """Rebuilds the processes_fts entry for a single process inside an active transaction."""
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM processes_fts WHERE id = ?;", (process_id,))
+
+    cursor.execute("SELECT * FROM processes WHERE id = ?;", (process_id,))
+    proc = cursor.fetchone()
+    if not proc:
+        return
+
+    cursor.execute(
+        "SELECT title, instruction, command, expected_result, warning, validation, recovery "
+        "FROM process_steps WHERE process_id = ? ORDER BY step_order ASC;",
+        (process_id,),
+    )
+    step_parts: List[str] = []
+    for s in cursor.fetchall():
+        for col in ("title", "instruction", "command", "expected_result", "warning", "validation", "recovery"):
+            val = s[col]
+            if val:
+                step_parts.append(str(val))
+    steps_text = "\n".join(step_parts)
+
+    cursor.execute(
+        """
+        INSERT INTO processes_fts (id, title, objective, description, steps_text, environment, tags)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
+        """,
+        (
+            proc["id"],
+            proc["title"] or "",
+            proc["objective"] or "",
+            proc["description"] or "",
+            steps_text,
+            proc["environment"] or "",
+            proc["tags"] or "",
+        ),
+    )
+
+
+def delete_process(process_id: str) -> bool:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM processes_fts WHERE id = ?;", (process_id,))
+        cursor.execute("DELETE FROM processes WHERE id = ?;", (process_id,))
+        return cursor.rowcount > 0
+
+
+def touch_process(process_id: str) -> bool:
+    now = int(time.time() * 1000)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE processes
+            SET use_count = use_count + 1, last_used_at = ?
+            WHERE id = ?;
+            """,
+            (now, process_id),
+        )
+        return cursor.rowcount > 0
+
+
+def save_process_embedding(process_id: str, model: str, embedding_bytes: bytes) -> None:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO process_embeddings (process_id, model, embedding)
+            VALUES (?, ?, ?)
+            ON CONFLICT(process_id) DO UPDATE SET
+                model = excluded.model,
+                embedding = excluded.embedding;
+            """,
+            (process_id, model, embedding_bytes),
+        )
+
+
+def get_all_process_embeddings(model: str) -> List[Tuple[str, bytes]]:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT process_id, embedding FROM process_embeddings WHERE model = ?;", (model,))
         return cursor.fetchall()
