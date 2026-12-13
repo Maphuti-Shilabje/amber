@@ -49,6 +49,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnReaderCopy = document.getElementById("btn-reader-copy");
     const btnReaderVisit = document.getElementById("btn-reader-visit");
     const btnReaderScrape = document.getElementById("btn-reader-scrape");
+    const btnReaderPromote = document.getElementById("btn-reader-promote");
+    const btnImportDocFile = document.getElementById("btn-import-doc-file");
+    const inputDocFile = document.getElementById("input-doc-file");
 
     let currentReaderItem = null;
 
@@ -76,6 +79,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnSubmitProcess = document.getElementById("btn-submit-process");
     const processFormHeading = document.getElementById("process-form-heading");
     const procEditId = document.getElementById("proc-edit-id");
+    const procSourceId = document.getElementById("proc-source-id");
     const procTitle = document.getElementById("proc-title");
     const procObjective = document.getElementById("proc-objective");
     const procStepsEditor = document.getElementById("proc-steps-editor");
@@ -665,26 +669,39 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             const hasOfflineContent = item.raw_content && item.raw_content.trim().length > 0;
-            const canRead = hasOfflineContent || item.type === "bookmark" || item.type === "note" || item.type === "highlight";
+            const isDocument = item.type === "document";
+            const canRead = hasOfflineContent || isDocument || item.type === "bookmark" || item.type === "note" || item.type === "highlight";
+
+            let chunkMatchPill = "";
+            if (item.matched_heading || item.matched_page) {
+                const parts = [];
+                if (item.matched_heading) parts.push(item.matched_heading);
+                if (item.matched_page) parts.push(`p.${item.matched_page}`);
+                chunkMatchPill = `<span class="matched-chunk-pill">${escapeHtml(parts.join(" · "))}</span>`;
+            }
 
             let actionButtons = "";
             if (isHero) {
-                if (canRead && (item.type === "bookmark" || hasOfflineContent)) {
-                    actionButtons += `<button class="btn-card-action btn-reader btn-reader-pill" data-id="${item.id}">Reader</button>`;
-                }
-                if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
-                    actionButtons += `<button class="btn-card-action btn-hero-action btn-copy" data-id="${item.id}">Copy <span class="action-keycap">↵</span></button>`;
-                } else if (item.source_url) {
-                    actionButtons += `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-hero-action btn-visit" data-id="${item.id}">Visit <span class="action-keycap">↵</span></a>`;
+                if (isDocument) {
+                    actionButtons += `<button class="btn-card-action btn-hero-action btn-reader" data-id="${item.id}">Read <span class="action-keycap">↵</span></button>`;
+                } else {
+                    if (canRead && (item.type === "bookmark" || hasOfflineContent)) {
+                        actionButtons += `<button class="btn-card-action btn-reader btn-reader-pill" data-id="${item.id}">Reader</button>`;
+                    }
+                    if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
+                        actionButtons += `<button class="btn-card-action btn-hero-action btn-copy" data-id="${item.id}">Copy <span class="action-keycap">↵</span></button>`;
+                    } else if (item.source_url) {
+                        actionButtons += `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-hero-action btn-visit" data-id="${item.id}">Visit <span class="action-keycap">↵</span></a>`;
+                    }
                 }
             } else {
-                if (canRead && (item.type === "bookmark" || hasOfflineContent)) {
+                if (canRead && (isDocument || item.type === "bookmark" || hasOfflineContent)) {
                     actionButtons += `<button class="btn-card-action btn-reader" data-id="${item.id}">Reader</button>`;
                 }
                 if (isCode || isHighlight || item.type === "note" || item.type === "ai_chat") {
                     actionButtons += `<button class="btn-card-action btn-copy" data-id="${item.id}">Copy ↵</button>`;
                 }
-                if (item.source_url) {
+                if (item.source_url && !isDocument) {
                     actionButtons += `<a href="${escapeHtml(item.source_url)}" target="_blank" class="btn-card-action btn-visit" data-id="${item.id}">Visit ↗</a>`;
                 }
             }
@@ -696,6 +713,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         ${isHero ? `<span class="hero-badge">Direct Answer</span>` : ""}
                         <span class="type-badge type-${item.type}">${item.type}</span>
                         <span class="result-title">${escapeHtml(item.title)}</span>
+                        ${chunkMatchPill}
                     </div>
                     <div class="result-actions">
                         ${actionButtons}
@@ -784,6 +802,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!item) return;
         if (item.record_kind === "process" || item.type === "process") {
             openProcessView(item.id);
+            return;
+        }
+        if (item.type === "document") {
+            openReader(item);
             return;
         }
         const isCode = item.type === "command" || item.type === "snippet";
@@ -1110,6 +1132,60 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    if (btnReaderPromote) {
+        btnReaderPromote.addEventListener("click", () => {
+            if (!currentReaderItem) return;
+            const srcItem = currentReaderItem;
+            closeReader();
+            openProcessForm(null, srcItem);
+        });
+    }
+
+    if (btnImportDocFile && inputDocFile) {
+        btnImportDocFile.addEventListener("click", () => inputDocFile.click());
+        inputDocFile.addEventListener("change", () => {
+            const file = inputDocFile.files && inputDocFile.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            btnImportDocFile.disabled = true;
+            btnImportDocFile.textContent = "Importing...";
+            reader.onload = async () => {
+                try {
+                    const res = await fetch("/api/documents/import", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            filename: file.name,
+                            content_base64: reader.result,
+                            title: (inputTitle && inputTitle.value.trim()) || null,
+                            tags: (inputTags && inputTags.value.trim()) || null,
+                            notes: (inputNotes && inputNotes.value.trim()) || null
+                        })
+                    });
+                    if (res.ok) {
+                        const doc = await res.json();
+                        showToast(`Imported '${doc.title}' (${doc.chunk_count} chunks)`);
+                        closeModal();
+                        formIngest.reset();
+                        fetchStats();
+                        loadRecentItems();
+                    } else {
+                        const err = await res.json().catch(() => ({}));
+                        showToast(err.detail || "Failed to import document");
+                    }
+                } catch (err) {
+                    console.error("Doc import error:", err);
+                    showToast("Error importing document");
+                } finally {
+                    inputDocFile.value = "";
+                    btnImportDocFile.disabled = false;
+                    btnImportDocFile.textContent = "Import File (.md/.txt/.pdf)";
+                }
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
     if (btnReaderScrape) {
         btnReaderScrape.addEventListener("click", async () => {
             if (!currentReaderItem) return;
@@ -1394,11 +1470,12 @@ document.addEventListener("DOMContentLoaded", () => {
         procStepsEditor.appendChild(row);
     }
 
-    function openProcessForm(existingProc = null) {
+    function openProcessForm(existingProc = null, sourceItem = null) {
         if (!modalProcessForm) return;
         lastFocusedBeforeModal = document.activeElement;
         formProcess.reset();
         procStepsEditor.innerHTML = "";
+        if (procSourceId) procSourceId.value = "";
 
         if (existingProc) {
             processFormHeading.textContent = "Edit Process";
@@ -1426,8 +1503,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 btnToggleProcExtra.textContent = "+ Add environment, prerequisites, warnings, or tags (optional)";
             }
         } else {
-            processFormHeading.textContent = "New Process";
+            processFormHeading.textContent = sourceItem ? "Promote Source to Process" : "New Process";
             procEditId.value = "";
+            if (sourceItem) {
+                if (procSourceId) procSourceId.value = sourceItem.id;
+                procTitle.value = sourceItem.title || "";
+                procTags.value = sourceItem.tags || "";
+            }
             addProcessStepRow({});
             procExtraFields.classList.add("hidden");
             btnToggleProcExtra.textContent = "+ Add environment, prerequisites, warnings, or tags (optional)";
@@ -1527,6 +1609,10 @@ document.addEventListener("DOMContentLoaded", () => {
             };
 
             const editId = procEditId.value.trim();
+            const sourceId = procSourceId ? procSourceId.value.trim() : "";
+            if (sourceId) {
+                body.source_item_ids = [sourceId];
+            }
             const url = editId ? `/api/processes/${editId}` : "/api/processes";
             const method = editId ? "PATCH" : "POST";
             if (editId) {

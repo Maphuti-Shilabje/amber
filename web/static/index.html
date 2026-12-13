@@ -53,6 +53,7 @@
                 <div class="filter-chips">
                     <button class="chip active" data-type="">All</button>
                     <button class="chip" data-type="process">Processes</button>
+                    <button class="chip" data-type="document">Documents</button>
                     <button class="chip" data-type="command">Commands</button>
                     <button class="chip" data-type="bookmark">Bookmarks</button>
                     <button class="chip" data-type="highlight">Highlights</button>
@@ -156,9 +157,15 @@
                         </div>
                     </div>
 
-                    <div class="modal-actions">
-                        <button type="button" id="btn-cancel-ingest" class="btn btn-secondary">Cancel</button>
-                        <button type="submit" id="btn-submit-ingest" class="btn btn-primary">Preserve <span class="action-keycap">↵</span></button>
+                    <div class="modal-actions modal-actions-split">
+                        <div class="doc-upload-inline">
+                            <input type="file" id="input-doc-file" accept=".md,.markdown,.txt,.rst,.log,.pdf" class="hidden">
+                            <button type="button" id="btn-import-doc-file" class="btn btn-secondary" title="Import local Markdown, TXT, or PDF">Import File (.md/.txt/.pdf)</button>
+                        </div>
+                        <div class="modal-actions-right">
+                            <button type="button" id="btn-cancel-ingest" class="btn btn-secondary">Cancel</button>
+                            <button type="submit" id="btn-submit-ingest" class="btn btn-primary">Preserve <span class="action-keycap">↵</span></button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -173,6 +180,7 @@
                         <span id="reader-stats" class="reader-meta-item"></span>
                     </div>
                     <div class="reader-toolbar-right">
+                        <button type="button" id="btn-reader-promote" class="btn-reader-action btn-reader-pill" title="Create a structured Process linked to this source">Promote to Process</button>
                         <button type="button" id="btn-reader-copy" class="btn-reader-action" title="Copy article text">Copy</button>
                         <a id="btn-reader-visit" href="#" target="_blank" class="btn-reader-action" title="Open original web URL">Original ↗</a>
                         <button type="button" id="btn-reader-close" class="btn-close" title="Close reader (Esc)">×</button>
@@ -251,6 +259,7 @@
                 </div>
                 <form id="form-process" class="modal-form">
                     <input type="hidden" id="proc-edit-id" value="">
+                    <input type="hidden" id="proc-source-id" value="">
 
                     <div class="form-group">
                         <label for="proc-title">Title</label>

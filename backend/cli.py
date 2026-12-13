@@ -652,27 +652,90 @@ def handle_process_delete(args):
         sys.exit(1)
 
 
+def handle_doc_import(args):
+    from backend.db import init_db
+    from backend.core.documents import ingest_document
+
+    init_db()
+    try:
+        doc = ingest_document(
+            file_path=args.file,
+            title=args.title,
+            tags=args.tags,
+            notes=args.notes,
+        )
+        print(
+            f"[OK] Imported document '{doc['title']}' "
+            f"({doc['chunk_count']} chunks, {doc['char_count']} chars, id: {doc['id']})"
+        )
+        print(f"     Stored copy: {doc['stored_path']}")
+    except Exception as e:
+        print(f"Error importing document: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def handle_doc_chunks(args):
+    from backend.db import init_db, get_item_chunks
+    from backend.core.knowledge import get_knowledge
+
+    init_db()
+    item = get_knowledge(args.id)
+    if not item:
+        print(f"Error: Document '{args.id}' not found.", file=sys.stderr)
+        sys.exit(1)
+    chunks = get_item_chunks(args.id)
+    if not chunks:
+        print(f"No chunks stored for '{item['title']}' ({args.id}).")
+        return
+
+    BOLD = "\033[1m"
+    CYAN = "\033[36m"
+    DIM = "\033[2m"
+    RESET = "\033[0m"
+
+    print(f"{BOLD}{CYAN}{item['title']}{RESET} {DIM}({len(chunks)} chunks){RESET}\n")
+    for ch in chunks:
+        loc = []
+        if ch.get("heading"):
+            loc.append(ch["heading"])
+        if ch.get("page_number"):
+            loc.append(f"p.{ch['page_number']}")
+        loc_str = f" — {' · '.join(loc)}" if loc else ""
+        preview = ch["content"].replace("\n", " ")[:140]
+        print(f"  {BOLD}[#{ch['chunk_index']}]{loc_str}{RESET}")
+        print(f"     {DIM}{preview}{RESET}")
+
+
 def handle_reindex(args):
     from backend.db import init_db, get_db
     from backend.config import EMBEDDING_MODEL
     from backend.core.knowledge import process_and_index_item
     from backend.core.processes import index_process_embedding
+    from backend.core.documents import index_document_chunks
 
     init_db()
     with get_db() as conn:
         cursor = conn.cursor()
         if args.all:
-            cursor.execute("SELECT id, payload, source_url FROM items;")
+            cursor.execute("SELECT id, payload, source_url FROM items WHERE type != 'document';")
             missing_items = [dict(r) for r in cursor.fetchall()]
+            cursor.execute("SELECT id FROM items WHERE type = 'document';")
+            missing_docs = [r["id"] for r in cursor.fetchall()]
             cursor.execute("SELECT id FROM processes;")
             missing_procs = [r["id"] for r in cursor.fetchall()]
         else:
             cursor.execute(
                 "SELECT id, payload, source_url FROM items "
-                "WHERE id NOT IN (SELECT item_id FROM embeddings WHERE model = ?);",
+                "WHERE type != 'document' AND id NOT IN (SELECT item_id FROM embeddings WHERE model = ?);",
                 (EMBEDDING_MODEL,),
             )
             missing_items = [dict(r) for r in cursor.fetchall()]
+            cursor.execute(
+                "SELECT DISTINCT kc.item_id FROM knowledge_chunks kc "
+                "WHERE kc.id NOT IN (SELECT chunk_id FROM chunk_embeddings WHERE model = ?);",
+                (EMBEDDING_MODEL,),
+            )
+            missing_docs = [r["item_id"] for r in cursor.fetchall()]
             cursor.execute(
                 "SELECT id FROM processes "
                 "WHERE id NOT IN (SELECT process_id FROM process_embeddings WHERE model = ?);",
@@ -680,9 +743,14 @@ def handle_reindex(args):
             )
             missing_procs = [r["id"] for r in cursor.fetchall()]
 
-    print(f"Reindexing {len(missing_items)} knowledge item(s) and {len(missing_procs)} process(es)...")
+    print(
+        f"Reindexing {len(missing_items)} knowledge item(s), "
+        f"{len(missing_docs)} document(s), and {len(missing_procs)} process(es)..."
+    )
     for it in missing_items:
         process_and_index_item(it["id"], it["payload"], auto_scrape=False, source_url=it.get("source_url"))
+    for doc_id in missing_docs:
+        index_document_chunks(doc_id)
     for pid in missing_procs:
         index_process_embedding(pid)
     print("[OK] Reindex complete.")
@@ -767,6 +835,28 @@ def main():
         re_parser.add_argument("--all", action="store_true", help="Recompute embeddings for all records")
         args = re_parser.parse_args(sys.argv[2:])
         handle_reindex(args)
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] in ("doc", "document"):
+        doc_parser = argparse.ArgumentParser(prog="amber doc", description="Import and inspect technical documents")
+        sub = doc_parser.add_subparsers(dest="action")
+
+        d_imp = sub.add_parser("import", help="Import a Markdown, TXT, or PDF file into chunked storage")
+        d_imp.add_argument("file", help="Path to .md, .txt, or .pdf file")
+        d_imp.add_argument("-t", "--title", help="Optional document title override")
+        d_imp.add_argument("-g", "--tags", help="Comma-separated tags")
+        d_imp.add_argument("-n", "--notes", help="Optional notes")
+
+        d_chunks = sub.add_parser("chunks", help="List extracted chunks for a document item ID")
+        d_chunks.add_argument("id", help="Document item ID")
+
+        args = doc_parser.parse_args(sys.argv[2:])
+        if args.action == "import":
+            handle_doc_import(args)
+        elif args.action == "chunks":
+            handle_doc_chunks(args)
+        else:
+            doc_parser.print_help()
         return
 
     if len(sys.argv) > 1 and sys.argv[1] in ("process", "proc"):

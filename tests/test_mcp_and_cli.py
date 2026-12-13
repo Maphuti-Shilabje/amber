@@ -78,6 +78,7 @@ def test_mcp_stdio_end_to_end():
             "search_knowledge",
             "get_process",
             "list_processes",
+            "import_document",
         }
 
         saved_item = json.loads(res1[3]["result"]["content"][0]["text"])

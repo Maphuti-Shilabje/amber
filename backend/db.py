@@ -185,6 +185,39 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_processes_category ON processes(category);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_process_sources_item ON process_sources(item_id);")
 
+        # 9. V2 Phase 4: Document Chunks & Chunk-Level Indexing
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS knowledge_chunks (
+            id TEXT PRIMARY KEY,
+            item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+            chunk_index INTEGER NOT NULL,
+            heading TEXT,
+            page_number INTEGER,
+            content TEXT NOT NULL,
+            UNIQUE(item_id, chunk_index)
+        );
+        """)
+
+        cursor.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
+            id UNINDEXED,
+            item_id UNINDEXED,
+            heading,
+            content,
+            tokenize = 'porter unicode61'
+        );
+        """)
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chunk_embeddings (
+            chunk_id TEXT PRIMARY KEY REFERENCES knowledge_chunks(id) ON DELETE CASCADE,
+            model TEXT NOT NULL,
+            embedding BLOB NOT NULL
+        );
+        """)
+
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_item ON knowledge_chunks(item_id, chunk_index ASC);")
+
 
 def upsert_item(
     item_id: str,
@@ -250,6 +283,7 @@ def get_item(item_id: str) -> Optional[Dict[str, Any]]:
 def delete_item(item_id: str) -> bool:
     with get_db() as conn:
         cursor = conn.cursor()
+        cursor.execute("DELETE FROM knowledge_chunks_fts WHERE item_id = ?;", (item_id,))
         cursor.execute("DELETE FROM items WHERE id = ?;", (item_id,))
         return cursor.rowcount > 0
 
@@ -403,4 +437,48 @@ def get_all_process_embeddings(model: str) -> List[Tuple[str, bytes]]:
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT process_id, embedding FROM process_embeddings WHERE model = ?;", (model,))
+        return cursor.fetchall()
+
+
+# -----------------------------------------------------------------------------
+# V2 Document Chunk Storage Helpers
+# -----------------------------------------------------------------------------
+
+def get_item_chunks(item_id: str) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM knowledge_chunks WHERE item_id = ? ORDER BY chunk_index ASC;",
+            (item_id,),
+        )
+        return [dict(r) for r in cursor.fetchall()]
+
+
+def save_chunk_embedding(chunk_id: str, model: str, embedding_bytes: bytes) -> None:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO chunk_embeddings (chunk_id, model, embedding)
+            VALUES (?, ?, ?)
+            ON CONFLICT(chunk_id) DO UPDATE SET
+                model = excluded.model,
+                embedding = excluded.embedding;
+            """,
+            (chunk_id, model, embedding_bytes),
+        )
+
+
+def get_all_chunk_embeddings(model: str) -> List[Tuple[str, str, Optional[str], Optional[int], bytes]]:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT ce.chunk_id, kc.item_id, kc.heading, kc.page_number, ce.embedding
+            FROM chunk_embeddings ce
+            JOIN knowledge_chunks kc ON kc.id = ce.chunk_id
+            WHERE ce.model = ?;
+            """,
+            (model,),
+        )
         return cursor.fetchall()

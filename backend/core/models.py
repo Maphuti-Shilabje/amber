@@ -130,3 +130,14 @@ class ImportRequest(BaseModel):
     version: Optional[int] = 1
     items: List[ImportItem] = Field(default_factory=list)
     processes: List[ImportProcess] = Field(default_factory=list)
+
+
+class DocumentImportInput(BaseModel):
+    file_path: Optional[str] = Field(None, description="Local path to .md, .txt, or .pdf document")
+    filename: Optional[str] = Field(None, description="Original filename when uploading content directly")
+    content_text: Optional[str] = Field(None, description="Plain UTF-8 document text")
+    content_base64: Optional[str] = Field(None, description="Base64-encoded document bytes (e.g. PDF upload)")
+    title: Optional[str] = Field(None, description="Optional title override")
+    tags: Optional[str] = Field(None, description="Optional comma-separated tags")
+    notes: Optional[str] = Field(None, description="Optional notes")
+    max_chunk_chars: int = Field(1200, ge=200, le=8000)

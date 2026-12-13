@@ -35,6 +35,7 @@
     --dot-snippet: #e5c07b;
     --dot-highlight: #f5a623;
     --dot-process: #f5a623;
+    --dot-document: #9ec4b8;
     --dot-ai_chat: #b0a0c4;
     --dot-note: #7a7873;
 
@@ -534,6 +535,10 @@ body {
 
 .type-process::before {
     background: var(--dot-process);
+}
+
+.type-document::before {
+    background: var(--dot-document);
 }
 
 .result-title {
@@ -1639,6 +1644,27 @@ input:focus, select:focus, textarea:focus {
     font-family: var(--font-mono) !important;
     font-size: 12px !important;
     color: #a7f3d0 !important;
+}
+
+.modal-actions-split {
+    justify-content: space-between !important;
+    align-items: center;
+    gap: 10px;
+}
+
+.modal-actions-right {
+    display: flex;
+    gap: 8px;
+}
+
+.matched-chunk-pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: #9ec4b8;
+    background: rgba(158, 196, 184, 0.1);
+    border: 1px solid rgba(158, 196, 184, 0.3);
+    border-radius: var(--radius-sm);
+    padding: 1px 6px;
 }
 
 

@@ -16,13 +16,15 @@ from backend.config import (
     DEFAULT_ITEMS_LIMIT,
     MAX_ITEMS_LIMIT,
 )
-from backend.db import init_db, get_db, get_schema_version
+from backend.db import init_db, get_db, get_schema_version, get_item_chunks
 from backend.core.models import (
     KnowledgeInput as IngestRequest,
     ProcessCreateInput,
     ProcessUpdateInput,
     ImportRequest,
+    DocumentImportInput,
 )
+from backend.core.documents import ingest_document, index_document_chunks
 from backend.core.knowledge import (
     infer_item_type,
     auto_derive_title,
@@ -198,6 +200,39 @@ async def trigger_scrape_item(item_id: str, background_tasks: BackgroundTasks):
 
 
 # -----------------------------------------------------------------------------
+# V2 Phase 4: Document Ingestion & Chunks Endpoints
+# -----------------------------------------------------------------------------
+
+@app.post("/api/documents/import")
+async def import_document_endpoint(req: DocumentImportInput, background_tasks: BackgroundTasks):
+    try:
+        doc = ingest_document(
+            file_path=req.file_path,
+            filename=req.filename,
+            content_text=req.content_text,
+            content_base64=req.content_base64,
+            title=req.title,
+            tags=req.tags,
+            notes=req.notes,
+            max_chunk_chars=req.max_chunk_chars,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    background_tasks.add_task(index_document_chunks, doc["id"])
+    return {"status": "ok", **doc}
+
+
+@app.get("/api/items/{item_id}/chunks")
+async def get_item_chunks_endpoint(item_id: str):
+    item = get_knowledge(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    chunks = get_item_chunks(item_id)
+    return {"item_id": item_id, "count": len(chunks), "chunks": chunks}
+
+
+# -----------------------------------------------------------------------------
 # V2 Process Endpoints
 # -----------------------------------------------------------------------------
 
@@ -311,10 +346,14 @@ async def get_stats():
         cursor.execute("SELECT COUNT(*) as total_processes FROM processes;")
         total_processes = cursor.fetchone()["total_processes"]
 
+        cursor.execute("SELECT COUNT(*) as total_chunks FROM knowledge_chunks;")
+        total_chunks = cursor.fetchone()["total_chunks"]
+
     return {
         "schema_version": get_schema_version(),
         "total_items": total,
         "total_processes": total_processes,
+        "total_chunks": total_chunks,
         "type_counts": type_counts,
         "total_embeddings": total_embeddings,
         "model": EMBEDDING_MODEL,

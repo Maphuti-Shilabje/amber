@@ -33,6 +33,7 @@ from backend.core.processes import (
     list_processes,
 )
 from backend.core.retrieval import search_vault
+from backend.core.documents import ingest_document
 
 # MCP STDIO requires stdout to carry ONLY JSON-RPC messages; log exclusively to stderr.
 logging.basicConfig(
@@ -227,6 +228,23 @@ TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "import_document",
+        "description": (
+            "Import a local technical document (.md, .txt, .pdf) into Amber, preserving the original file "
+            "and indexing it into searchable chunks."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Absolute or relative local path to the document"},
+                "title": {"type": "string", "description": "Optional document title override"},
+                "tags": {"type": "string", "description": "Optional comma-separated tags"},
+                "notes": {"type": "string", "description": "Optional notes about the document"},
+            },
+            "required": ["file_path"],
+        },
+    },
 ]
 
 
@@ -394,6 +412,18 @@ def dispatch_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         category = args.get("category")
         procs = list_processes(limit=limit, offset=offset, category=category)
         return {"count": len(procs), "processes": procs}
+
+    if name == "import_document":
+        file_path = (args.get("file_path") or "").strip()
+        if not file_path:
+            raise ValueError("file_path is required")
+        doc = ingest_document(
+            file_path=file_path,
+            title=args.get("title"),
+            tags=args.get("tags"),
+            notes=args.get("notes"),
+        )
+        return {"status": "ok", **doc}
 
     raise KeyError(f"Unknown tool: {name}")
 

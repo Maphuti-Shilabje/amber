@@ -32,6 +32,7 @@ from backend.db import (
     get_db,
     get_all_embeddings,
     get_all_process_embeddings,
+    get_all_chunk_embeddings,
     get_item,
 )
 
@@ -192,6 +193,95 @@ def search_vectors(
     return results
 
 
+def search_chunks_fts(
+    query: str,
+    limit: int = FTS_CANDIDATE_LIMIT,
+) -> List[Tuple[str, float, str, Optional[str], Optional[int]]]:
+    """
+    Executes BM25 search over knowledge_chunks_fts.
+    Returns: list of (item_id, bm25_rank, highlight_snippet, heading, page_number)
+    deduplicated to the best matching chunk per parent item_id.
+    """
+    fts_query = sanitize_fts_query(query)
+    if not fts_query:
+        return []
+
+    best_by_item: Dict[str, Tuple[str, float, str, Optional[str], Optional[int]]] = {}
+    with get_db() as conn:
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                f"""
+                SELECT
+                    kc.item_id,
+                    kc.heading,
+                    kc.page_number,
+                    bm25(knowledge_chunks_fts, 4.0, 2.0) as rank,
+                    snippet(knowledge_chunks_fts, 3, '<mark>', '</mark>', '...', {FTS_SNIPPET_WORDS_PAYLOAD}) as content_snippet
+                FROM knowledge_chunks_fts
+                JOIN knowledge_chunks kc ON kc.id = knowledge_chunks_fts.id
+                WHERE knowledge_chunks_fts MATCH ?
+                ORDER BY rank
+                LIMIT ?;
+                """,
+                (fts_query, limit),
+            )
+            for row in cursor.fetchall():
+                iid = row["item_id"]
+                if iid not in best_by_item:
+                    best_by_item[iid] = (
+                        iid,
+                        float(row["rank"]),
+                        row["content_snippet"] or "",
+                        row["heading"],
+                        row["page_number"],
+                    )
+        except Exception as e:
+            logger.warning(f"Chunk FTS5 query failed for '{fts_query}': {e}")
+
+    return list(best_by_item.values())
+
+
+def search_chunk_vectors(
+    query_vec: np.ndarray,
+    min_similarity: float = MIN_VECTOR_SIMILARITY,
+    limit: int = VECTOR_CANDIDATE_LIMIT,
+) -> List[Tuple[str, float, Optional[str], Optional[int]]]:
+    """
+    Computes cosine similarity against document chunk embeddings, keeping the
+    highest-scoring chunk per parent document item_id.
+    """
+    stored = get_all_chunk_embeddings(EMBEDDING_MODEL)
+    if not stored:
+        return []
+
+    meta: List[Tuple[str, Optional[str], Optional[int]]] = []
+    matrix_rows: List[np.ndarray] = []
+    for _chunk_id, item_id, heading, page_number, blob in stored:
+        meta.append((item_id, heading, page_number))
+        matrix_rows.append(np.frombuffer(blob, dtype=np.float32))
+
+    if not matrix_rows:
+        return []
+
+    matrix = np.vstack(matrix_rows)
+    scores = np.dot(matrix, query_vec)
+    top_indices = np.argsort(scores)[::-1]
+
+    best_by_item: Dict[str, Tuple[str, float, Optional[str], Optional[int]]] = {}
+    for idx in top_indices:
+        sim = float(scores[idx])
+        if sim < min_similarity:
+            break
+        iid, heading, page_num = meta[idx]
+        if iid not in best_by_item:
+            best_by_item[iid] = (iid, sim, heading, page_num)
+            if len(best_by_item) >= limit:
+                break
+
+    return list(best_by_item.values())
+
+
 def hybrid_search(
     query: str,
     item_type: Optional[str] = None,
@@ -201,39 +291,59 @@ def hybrid_search(
 ) -> List[Dict[str, Any]]:
     """
     Performs hybrid search combining BM25 keyword matching and vector semantic similarity
-    using Reciprocal Rank Fusion (RRF). Set mode="lexical" for zero-overhead FTS5-only search.
+    using Reciprocal Rank Fusion (RRF), including chunk-level matches for long documents.
+    Set mode="lexical" for zero-overhead FTS5-only search.
     """
     cleaned_query = query.strip()
     if not cleaned_query:
         return []
 
-    # 1. BM25 Search
+    # 1. BM25 Search (items + document chunks)
     fts_results = search_fts(cleaned_query, limit=FTS_CANDIDATE_LIMIT)
-    
-    # 2. Vector Search (confidence threshold to prevent false positive noise)
+    chunk_fts_results = search_chunks_fts(cleaned_query, limit=FTS_CANDIDATE_LIMIT)
+
+    # 2. Vector Search (items + document chunks)
     vector_results: List[Tuple[str, float]] = []
+    chunk_vector_results: List[Tuple[str, float, Optional[str], Optional[int]]] = []
     if mode != "lexical":
         try:
             query_vec = embed_text(cleaned_query)
             vector_results = search_vectors(query_vec, min_similarity=MIN_VECTOR_SIMILARITY, limit=VECTOR_CANDIDATE_LIMIT)
+            chunk_vector_results = search_chunk_vectors(query_vec, min_similarity=MIN_VECTOR_SIMILARITY, limit=VECTOR_CANDIDATE_LIMIT)
         except Exception as e:
             logger.error(f"Vector search failed: {e}")
             vector_results = []
+            chunk_vector_results = []
 
     # 3. Reciprocal Rank Fusion
     rrf_scores: Dict[str, float] = {}
     snippets: Dict[str, str] = {}
+    chunk_meta: Dict[str, Tuple[Optional[str], Optional[int]]] = {}
 
-    # BM25 RRF component
+    # BM25 RRF component (items)
     for rank, (item_id, _, snippet) in enumerate(fts_results, start=1):
         rrf_scores[item_id] = rrf_scores.get(item_id, 0.0) + (1.0 / (k + rank))
         if snippet:
             snippets[item_id] = snippet
 
-    # Vector RRF component (weighted by similarity score with configurable exponent)
+    # BM25 RRF component (document chunks)
+    for rank, (item_id, _, snippet, heading, page_num) in enumerate(chunk_fts_results, start=1):
+        rrf_scores[item_id] = rrf_scores.get(item_id, 0.0) + (1.0 / (k + rank))
+        if snippet:
+            snippets[item_id] = snippet
+        chunk_meta[item_id] = (heading, page_num)
+
+    # Vector RRF component (items)
     for rank, (item_id, cos_score) in enumerate(vector_results, start=1):
         weight = float(cos_score) ** VECTOR_SCORE_EXPONENT
         rrf_scores[item_id] = rrf_scores.get(item_id, 0.0) + (weight / (k + rank))
+
+    # Vector RRF component (document chunks)
+    for rank, (item_id, cos_score, heading, page_num) in enumerate(chunk_vector_results, start=1):
+        weight = float(cos_score) ** VECTOR_SCORE_EXPONENT
+        rrf_scores[item_id] = rrf_scores.get(item_id, 0.0) + (weight / (k + rank))
+        if item_id not in chunk_meta:
+            chunk_meta[item_id] = (heading, page_num)
 
     if not rrf_scores:
         return []
@@ -268,6 +378,9 @@ def hybrid_search(
         item_dict = dict(item)
         item_dict["score"] = round(score, 5)
         item_dict["highlight"] = snippets.get(item_id, "")
+        if item_id in chunk_meta:
+            item_dict["matched_heading"] = chunk_meta[item_id][0]
+            item_dict["matched_page"] = chunk_meta[item_id][1]
         final_items.append(item_dict)
 
     # Sort descending by final score

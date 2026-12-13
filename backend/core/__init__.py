@@ -33,6 +33,7 @@ from backend.core.processes import (
 )
 from backend.core.retrieval import search_vault
 from backend.core.portability import export_vault_data, import_vault_data
+from backend.core.documents import ingest_document, index_document_chunks
 
 __all__ = [
     "KnowledgeInput",
