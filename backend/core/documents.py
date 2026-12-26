@@ -284,6 +284,51 @@ def ingest_document(
     }
 
 
+def rebuild_document_chunks(
+    item_id: str,
+    raw_content: str,
+    fmt_hint: Optional[str] = None,
+    max_chunk_chars: int = DEFAULT_CHUNK_CHARS,
+    chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
+) -> int:
+    """Rebuilds knowledge_chunks and knowledge_chunks_fts from raw_content (e.g. after v2 import)."""
+    if not raw_content or not raw_content.strip():
+        return 0
+
+    is_markdown = bool(fmt_hint and "MD" in fmt_hint.upper()) or bool(
+        re.search(r"^#{1,6}\s+", raw_content, re.M)
+    )
+    if is_markdown:
+        chunks = chunk_markdown(raw_content, max_chars=max_chunk_chars, overlap=chunk_overlap)
+    else:
+        chunks = chunk_plain_text(raw_content, max_chars=max_chunk_chars, overlap=chunk_overlap)
+
+    if not chunks:
+        return 0
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM knowledge_chunks_fts WHERE item_id = ?;", (item_id,))
+        cursor.execute("DELETE FROM knowledge_chunks WHERE item_id = ?;", (item_id,))
+        for idx, ch in enumerate(chunks):
+            chunk_id = str(uuid.uuid4())
+            cursor.execute(
+                """
+                INSERT INTO knowledge_chunks (id, item_id, chunk_index, heading, page_number, content)
+                VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (chunk_id, item_id, idx, ch.get("heading"), ch.get("page_number"), ch["content"]),
+            )
+            cursor.execute(
+                """
+                INSERT INTO knowledge_chunks_fts (id, item_id, heading, content)
+                VALUES (?, ?, ?, ?);
+                """,
+                (chunk_id, item_id, ch.get("heading") or "", ch["content"]),
+            )
+    return len(chunks)
+
+
 def index_document_chunks(item_id: str) -> int:
     """Computes and stores dense vector embeddings for all chunks of a document item."""
     chunks = get_item_chunks(item_id)

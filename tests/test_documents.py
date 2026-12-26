@@ -147,3 +147,67 @@ def test_cli_doc_import_and_chunks_without_daemon():
             os.remove(db_path)
         if os.path.exists(md_path):
             os.remove(md_path)
+
+
+def _build_minimal_pdf(text: str) -> bytes:
+    """Generates a valid single-page PDF 1.4 containing literal text for pdftotext testing."""
+    safe = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({safe}) Tj ET".encode("latin-1")
+    objects = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+        f"4 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode("latin-1") + stream + b"\nendstream\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objects:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("latin-1"))
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
+    out.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("latin-1")
+    )
+    return bytes(out)
+
+
+def test_pdf_ingestion_file_cleanup_and_export_v2_chunk_rebuild():
+    from backend.core.knowledge import delete_knowledge
+    from backend.core.portability import export_vault_data, import_vault_data
+    from backend.core.models import ImportRequest
+
+    pdf_bytes = _build_minimal_pdf("Amber PDF extraction verification token zxcvbnm987")
+    doc = ingest_document(
+        filename="sample-guide.pdf",
+        content_bytes=pdf_bytes,
+        title="Sample PDF Guide",
+        tags="pdf,test",
+    )
+    stored = Path(doc["stored_path"])
+    assert stored.exists()
+    chunks = get_item_chunks(doc["id"])
+    assert len(chunks) == 1
+    assert chunks[0]["page_number"] == 1
+    assert "zxcvbnm987" in chunks[0]["content"]
+
+    # Export v2 before deleting
+    exported = export_vault_data(version=2)
+
+    # Deleting via delete_knowledge removes both DB rows AND stored PDF on disk
+    assert delete_knowledge(doc["id"]) is True
+    assert not stored.exists()
+    assert get_item_chunks(doc["id"]) == []
+
+    # Re-importing v2 backup rebuilds knowledge_chunks and chunk FTS
+    import_vault_data(ImportRequest(**exported))
+    rebuilt = get_item_chunks(doc["id"])
+    assert len(rebuilt) >= 1
+    hit = search_vault("zxcvbnm987", scope="knowledge", item_type="document", mode="lexical")
+    assert any(r["id"] == doc["id"] for r in hit["results"])
+
+    # Clean up test record
+    delete_knowledge(doc["id"])

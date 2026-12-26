@@ -71,6 +71,8 @@ EOF
     exit 0
 }
 
+ORIG_ARGS=("$@")
+
 # -----------------------------------------------------------------------------
 # Delegate subcommands to Python CLI
 # -----------------------------------------------------------------------------
@@ -171,10 +173,10 @@ if [[ "$1" == "save" ]]; then
                 show_help
                 ;;
             *)
-                if [[ -z "$TITLE" ]]; then
-                    TITLE="$1"
-                elif [[ -z "$PAYLOAD" ]]; then
+                if [[ -z "$PAYLOAD" ]]; then
                     PAYLOAD="$1"
+                elif [[ -z "$TITLE" ]]; then
+                    TITLE="$1"
                 fi
                 shift 1
                 ;;
@@ -186,21 +188,13 @@ if [[ "$1" == "save" ]]; then
         PAYLOAD=$(cat)
     fi
 
-    if [[ -z "$TYPE" ]]; then
-        TYPE="note"
-    fi
-
-    if [[ -z "$TITLE" ]]; then
-        if [[ -n "$PAYLOAD" ]]; then
-            TITLE=$(echo "$PAYLOAD" | head -n 1 | cut -c 1-50)
-        else
-            echo "Error: Missing required title or payload."
-            exit 1
-        fi
+    if [[ -z "$PAYLOAD" && -n "$TITLE" ]]; then
+        PAYLOAD="$TITLE"
     fi
 
     if [[ -z "$PAYLOAD" ]]; then
-        PAYLOAD="$TITLE"
+        echo "Error: Missing required payload or title."
+        exit 1
     fi
 
     JSON_DATA=$(jq -n \
@@ -213,8 +207,8 @@ if [[ "$1" == "save" ]]; then
         --arg tags "$TAGS" \
         --argjson auto_scrape "$AUTO_SCRAPE" \
         '{
-            type: $type,
-            title: $title,
+            type: (if $type == "" then null else $type end),
+            title: (if $title == "" then null else $title end),
             payload: $payload,
             context: (if $context == "" then null else $context end),
             source_url: (if $source_url == "" then null else $source_url end),
@@ -232,12 +226,19 @@ if [[ "$1" == "save" ]]; then
 
     if [[ "$HTTP_STATUS" == "200" ]]; then
         ITEM_ID=$(echo "$HTTP_BODY" | jq -r '.id')
-        echo "[OK] Preserved [$TYPE]: '$TITLE' (id: $ITEM_ID)"
+        SAVED_TYPE=$(echo "$HTTP_BODY" | jq -r '.type // "note"')
+        SAVED_TITLE=$(echo "$HTTP_BODY" | jq -r '.title // ""')
+        echo "[OK] Preserved [$SAVED_TYPE]: '$SAVED_TITLE' (id: $ITEM_ID)"
         exit 0
     else
         if [[ -z "$HTTP_STATUS" || "$HTTP_STATUS" == "000" ]]; then
-            echo "Error: Amber daemon is not running on $HOST:$PORT"
-            echo "Start it with: uvicorn backend.app:app --port $PORT"
+            SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+            PYTHON_BIN="${SCRIPT_DIR}/../.venv/bin/python3"
+            if [[ -x "$PYTHON_BIN" ]]; then
+                exec "$PYTHON_BIN" -m backend.cli "${ORIG_ARGS[@]}"
+            else
+                exec python3 -m backend.cli "${ORIG_ARGS[@]}"
+            fi
         else
             echo "Error ($HTTP_STATUS): $HTTP_BODY"
         fi
@@ -340,17 +341,24 @@ fi
 # Standard Terminal Search
 # -----------------------------------------------------------------------------
 ENCODED_QUERY=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$QUERY")
-PARAMS="q=${ENCODED_QUERY}&limit=${LIMIT}"
-if [[ -n "$ITEM_TYPE" ]]; then
-    PARAMS="${PARAMS}&type=${ITEM_TYPE}"
+if [[ "$ITEM_TYPE" == "process" ]]; then
+    PARAMS="q=${ENCODED_QUERY}&scope=processes&limit=${LIMIT}"
+elif [[ -z "$ITEM_TYPE" ]]; then
+    PARAMS="q=${ENCODED_QUERY}&scope=all&limit=${LIMIT}"
+else
+    PARAMS="q=${ENCODED_QUERY}&scope=knowledge&type=${ITEM_TYPE}&limit=${LIMIT}"
 fi
 
 RESPONSE=$(curl -s "${API_URL}?${PARAMS}" 2>/dev/null || true)
 
 if [[ -z "$RESPONSE" ]]; then
-    echo "Error: Amber daemon is not running on $HOST:$PORT"
-    echo "Start it with: uvicorn backend.app:app --port $PORT"
-    exit 1
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    PYTHON_BIN="${SCRIPT_DIR}/../.venv/bin/python3"
+    if [[ -x "$PYTHON_BIN" ]]; then
+        exec "$PYTHON_BIN" -m backend.cli "${ORIG_ARGS[@]}"
+    else
+        exec python3 -m backend.cli "${ORIG_ARGS[@]}"
+    fi
 fi
 
 TOTAL_HITS=$(echo "$RESPONSE" | jq -r '.total_hits // 0')
@@ -363,10 +371,15 @@ fi
 
 if [[ "$COPY_FIRST" == true ]]; then
     TOP_ID=$(echo "$RESPONSE" | jq -r '.results[0].id')
-    TOP_PAYLOAD=$(echo "$RESPONSE" | jq -r '.results[0].payload')
+    TOP_TYPE=$(echo "$RESPONSE" | jq -r '.results[0].type')
+    TOP_PAYLOAD=$(echo "$RESPONSE" | jq -r '.results[0].payload // .results[0].steps[0].command // .results[0].objective // ""')
     TOP_TITLE=$(echo "$RESPONSE" | jq -r '.results[0].title')
     copy_to_clipboard "$TOP_PAYLOAD"
-    touch_item "$TOP_ID"
+    if [[ "$TOP_TYPE" == "process" ]]; then
+        curl -s -X POST "http://${HOST}:${PORT}/api/processes/${TOP_ID}/touch" >/dev/null 2>&1 || true
+    else
+        touch_item "$TOP_ID"
+    fi
     echo "[COPIED TO CLIPBOARD] $TOP_TITLE"
     echo "$TOP_PAYLOAD"
     exit 0
@@ -374,8 +387,13 @@ fi
 
 if [[ "$OPEN_FIRST" == true ]]; then
     TOP_ID=$(echo "$RESPONSE" | jq -r '.results[0].id')
-    TOP_URL=$(echo "$RESPONSE" | jq -r '.results[0].source_url // .results[0].payload')
+    TOP_TYPE=$(echo "$RESPONSE" | jq -r '.results[0].type')
     TOP_TITLE=$(echo "$RESPONSE" | jq -r '.results[0].title')
+    if [[ "$TOP_TYPE" == "process" ]]; then
+        echo "[PROCESS] $TOP_TITLE — view full steps with: amber process get $TOP_ID"
+        exit 0
+    fi
+    TOP_URL=$(echo "$RESPONSE" | jq -r '.results[0].source_url // .results[0].payload')
     touch_item "$TOP_ID"
     echo "[OPENING IN BROWSER] $TOP_TITLE -> $TOP_URL"
     xdg-open "$TOP_URL" >/dev/null 2>&1 || sensible-browser "$TOP_URL" >/dev/null 2>&1 || true
@@ -397,12 +415,29 @@ echo "$RESPONSE" | jq -c '.results[]' | while read -r item; do
     ID=$(echo "$item" | jq -r '.id')
     TYPE=$(echo "$item" | jq -r '.type')
     TITLE=$(echo "$item" | jq -r '.title')
-    PAYLOAD=$(echo "$item" | jq -r '.payload')
+    USE_COUNT=$(echo "$item" | jq -r '.use_count // 0')
+
+    if [[ "$TYPE" == "process" ]]; then
+        OBJECTIVE=$(echo "$item" | jq -r '.objective // ""')
+        VERSION=$(echo "$item" | jq -r '.version // 1')
+        STEP_COUNT=$(echo "$item" | jq -r '(.steps // []) | length')
+        FIRST_CMD=$(echo "$item" | jq -r '.steps[0].command // empty')
+        echo -e "${BOLD}${CYAN}[${INDEX}] [process] ${TITLE}${RESET} ${DIM}(v${VERSION}, ${STEP_COUNT} steps, used ${USE_COUNT}x)${RESET}"
+        echo -e "    Objective: ${OBJECTIVE}"
+        if [[ -n "$FIRST_CMD" ]]; then
+            echo -e "    ${GREEN}$ ${FIRST_CMD}${RESET}"
+        fi
+        echo -e "    ${DIM}ID: ${ID} | View: amber process get ${ID}${RESET}"
+        echo ""
+        INDEX=$((INDEX + 1))
+        continue
+    fi
+
+    PAYLOAD=$(echo "$item" | jq -r '.payload // ""')
     CONTEXT=$(echo "$item" | jq -r '.context // empty')
     SOURCE_URL=$(echo "$item" | jq -r '.source_url // empty')
     NOTES=$(echo "$item" | jq -r '.notes // empty')
     TAGS=$(echo "$item" | jq -r '.tags // empty')
-    USE_COUNT=$(echo "$item" | jq -r '.use_count // 0')
 
     echo -e "${BOLD}${CYAN}[${INDEX}] [${TYPE}] ${TITLE}${RESET} ${DIM}(used ${USE_COUNT}x)${RESET}"
     echo -e "    ${GREEN}${PAYLOAD}${RESET}"

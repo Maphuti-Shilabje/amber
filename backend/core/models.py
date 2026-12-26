@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -108,6 +108,13 @@ class ImportItem(BaseModel):
     use_count: Optional[int] = 0
 
 
+class ImportRevision(BaseModel):
+    version: int
+    change_note: Optional[str] = None
+    created_at: Optional[int] = None
+    snapshot: Dict[str, Any]
+
+
 class ImportProcess(BaseModel):
     id: Optional[str] = None
     title: str
@@ -125,6 +132,7 @@ class ImportProcess(BaseModel):
     last_used_at: Optional[int] = None
     steps: List[ProcessStepInput] = Field(default_factory=list)
     sources: List[ProcessSourceInput] = Field(default_factory=list)
+    revisions: List[ImportRevision] = Field(default_factory=list)
 
 
 class ImportRequest(BaseModel):

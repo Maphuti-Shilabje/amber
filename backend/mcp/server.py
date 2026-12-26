@@ -18,19 +18,21 @@ from typing import Any, Dict, List, Optional
 from pydantic import ValidationError
 
 from backend.config import HOST, PORT
-from backend.db import init_db
+from backend.db import init_db, get_item_chunks
 from backend.core.models import (
     KnowledgeInput,
     ProcessCreateInput,
     ProcessStepInput,
     ProcessSourceInput,
 )
-from backend.core.knowledge import save_knowledge
+from backend.core.knowledge import save_knowledge, get_knowledge
 from backend.core.processes import (
     create_process,
     append_to_process,
     get_process,
     list_processes,
+    list_process_revisions,
+    restore_process_revision,
 )
 from backend.core.retrieval import search_vault
 from backend.core.documents import ingest_document
@@ -245,6 +247,48 @@ TOOLS: List[Dict[str, Any]] = [
             "required": ["file_path"],
         },
     },
+    {
+        "name": "get_knowledge",
+        "description": (
+            "Retrieve a complete knowledge item by ID, including full offline raw_content "
+            "and optionally extracted chunks for imported documents."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "item_id": {"type": "string", "description": "Knowledge item ID"},
+                "include_chunks": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include ordered document chunks if available",
+                },
+            },
+            "required": ["item_id"],
+        },
+    },
+    {
+        "name": "list_process_revisions",
+        "description": "List saved revision snapshots (version history) for a structured process.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "process_id": {"type": "string", "description": "Process ID"},
+            },
+            "required": ["process_id"],
+        },
+    },
+    {
+        "name": "restore_process_revision",
+        "description": "Restore a process to a prior revision as a new version (non-destructive history).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "process_id": {"type": "string", "description": "Process ID"},
+                "version": {"type": "integer", "minimum": 1, "description": "Revision version number to restore"},
+            },
+            "required": ["process_id", "version"],
+        },
+    },
 ]
 
 
@@ -424,6 +468,49 @@ def dispatch_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             notes=args.get("notes"),
         )
         return {"status": "ok", **doc}
+
+    if name == "get_knowledge":
+        item_id = (args.get("item_id") or "").strip()
+        if not item_id:
+            raise ValueError("item_id is required")
+        item = get_knowledge(item_id)
+        if not item:
+            raise ValueError(f"Knowledge item not found: {item_id}")
+        result = dict(item)
+        if bool(args.get("include_chunks", False)):
+            result["chunks"] = get_item_chunks(item_id)
+        return result
+
+    if name == "list_process_revisions":
+        process_id = (args.get("process_id") or "").strip()
+        if not process_id:
+            raise ValueError("process_id is required")
+        proc = get_process(process_id, include_sources=False)
+        if not proc:
+            raise ValueError(f"Process not found: {process_id}")
+        revs = list_process_revisions(process_id)
+        return {"process_id": process_id, "count": len(revs), "revisions": revs}
+
+    if name == "restore_process_revision":
+        process_id = (args.get("process_id") or "").strip()
+        if not process_id:
+            raise ValueError("process_id is required")
+        version = args.get("version")
+        if version is None:
+            raise ValueError("version is required")
+        proc = get_process(process_id, include_sources=False)
+        if not proc:
+            raise ValueError(f"Process not found: {process_id}")
+        restored = restore_process_revision(process_id, int(version))
+        if not restored:
+            raise ValueError(f"Revision v{version} not found for process {process_id}")
+        return {
+            "status": "ok",
+            "id": restored["id"],
+            "title": restored["title"],
+            "version": restored["version"],
+            "step_count": len(restored.get("steps", [])),
+        }
 
     raise KeyError(f"Unknown tool: {name}")
 

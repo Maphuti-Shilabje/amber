@@ -20,6 +20,7 @@ fi
 # Remove binary symlinks
 rm -f "${BIN_DIR}/amber"
 rm -f "${BIN_DIR}/amber-server"
+rm -f "${BIN_DIR}/amber-mcp"
 rm -f "${BIN_DIR}/amber-popup"
 echo "Removed binary links from ${BIN_DIR}."
 

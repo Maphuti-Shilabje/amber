@@ -40,7 +40,7 @@
         "gunzip", "zip", "unzip", "ssh", "scp", "rsync", "grep", "rg", "find",
         "awk", "sed", "cat", "echo", "ls", "cd", "mkdir", "rm", "cp", "mv",
         "touch", "chmod", "chown", "kill", "pkill", "ps", "top", "htop", "source",
-        "export", "alias", "source", "source", "sh", "bash", "zsh", "fish"
+        "export", "alias", "sh", "bash", "zsh", "fish"
     ]);
 
     function escapeHtml(str) {

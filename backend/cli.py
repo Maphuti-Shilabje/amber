@@ -45,16 +45,18 @@ def copy_to_clipboard(text: str) -> bool:
     print("Clipboard utility (wl-copy, xclip, pbcopy) not found.", file=sys.stderr)
     return False
 
-def touch_item(base_url: str, item_id: str):
+def touch_item(base_url: str, item_id: str, is_process: bool = False):
     try:
-        req = urllib.request.Request(f"{base_url}/api/items/{item_id}/touch", method="POST")
+        endpoint = f"{base_url}/api/processes/{item_id}/touch" if is_process else f"{base_url}/api/items/{item_id}/touch"
+        req = urllib.request.Request(endpoint, method="POST")
         urllib.request.urlopen(req, timeout=1.0)
     except Exception:
         pass
 
 def handle_save(args):
     base_url = get_base_url()
-    payload = args.payload or args.cmd or args.url or args.quote or ""
+    positional = " ".join(args.text).strip() if getattr(args, "text", None) else ""
+    payload = args.payload or args.cmd or args.url or args.quote or positional or ""
     
     # Read from stdin if no payload given and stdin is piped
     if not payload and not sys.stdin.isatty():
@@ -67,16 +69,14 @@ def handle_save(args):
         item_type = "bookmark"
     elif args.quote:
         item_type = "highlight"
-    elif not item_type:
-        item_type = "note"
 
     source_url = args.url if item_type == "bookmark" else args.source_url
-    title = args.title or (payload.splitlines()[0][:50] if payload else "")
-    if not title:
-        print("Error: Missing required title or payload.", file=sys.stderr)
-        sys.exit(1)
-    if not payload:
+    title = args.title.strip() if args.title else None
+    if not payload and title:
         payload = title
+    if not payload:
+        print("Error: Missing required payload or title.", file=sys.stderr)
+        sys.exit(1)
 
     body = {
         "type": item_type,
@@ -98,11 +98,24 @@ def handle_save(args):
         with urllib.request.urlopen(req, timeout=5.0) as res:
             data = json.loads(res.read().decode())
             item_id = data.get("id", "")
-            print(f"[OK] Preserved [{item_type}]: '{title}' (id: {item_id})")
+            saved_type = data.get("type", item_type or "note")
+            saved_title = data.get("title", title or payload[:50])
+            print(f"[OK] Preserved [{saved_type}]: '{saved_title}' (id: {item_id})")
     except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
-        sys.exit(1)
+        from backend.db import init_db
+        from backend.core.knowledge import save_knowledge
+
+        init_db()
+        saved = save_knowledge(
+            payload=payload,
+            title=title,
+            item_type=item_type,
+            source_url=source_url or None,
+            notes=args.notes or None,
+            tags=args.tags or None,
+            context=args.context or None,
+        )
+        print(f"[OK] Preserved [{saved['type']}]: '{saved['title']}' (id: {saved['id']}) [offline]")
     except Exception as e:
         print(f"Error saving item: {e}", file=sys.stderr)
         sys.exit(1)
@@ -117,15 +130,17 @@ def handle_list(args):
         req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
         with urllib.request.urlopen(req, timeout=5.0) as res:
             data = json.loads(res.read().decode())
+            items = data.get("items", [])
     except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
-        sys.exit(1)
+        from backend.db import init_db
+        from backend.core.knowledge import list_knowledge
+
+        init_db()
+        items = list_knowledge(limit=args.limit, offset=args.offset, item_type=args.type or None)
     except Exception as e:
         print(f"Error listing items: {e}", file=sys.stderr)
         sys.exit(1)
 
-    items = data.get("items", [])
     if not items:
         print("No items found.")
         return
@@ -151,6 +166,7 @@ def handle_list(args):
 def handle_get(args):
     base_url = get_base_url()
     url = f"{base_url}/api/items/{urllib.parse.quote(args.id)}"
+    offline_mode = False
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
         with urllib.request.urlopen(req, timeout=5.0) as res:
@@ -162,8 +178,15 @@ def handle_get(args):
         print(f"HTTP Error: {e.code}", file=sys.stderr)
         sys.exit(1)
     except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        sys.exit(1)
+        from backend.db import init_db
+        from backend.core.knowledge import get_knowledge
+
+        init_db()
+        item = get_knowledge(args.id)
+        if not item:
+            print(f"Error: Item '{args.id}' not found.", file=sys.stderr)
+            sys.exit(1)
+        offline_mode = True
     except Exception as e:
         print(f"Error getting item: {e}", file=sys.stderr)
         sys.exit(1)
@@ -196,12 +219,17 @@ def handle_get(args):
 
     if args.copy:
         copy_to_clipboard(item.get("payload", ""))
-        touch_item(base_url, item.get("id"))
+        if offline_mode:
+            from backend.core.knowledge import touch_knowledge
+            touch_knowledge(item.get("id"))
+        else:
+            touch_item(base_url, item.get("id"))
         print(f"\n{DIM}[Payload copied to clipboard]{RESET}")
 
 def handle_delete(args):
     base_url = get_base_url()
     get_url = f"{base_url}/api/items/{urllib.parse.quote(args.id)}"
+    offline_mode = False
     try:
         req = urllib.request.Request(get_url, headers={"User-Agent": "amber-cli"})
         with urllib.request.urlopen(req, timeout=5.0) as res:
@@ -213,8 +241,15 @@ def handle_delete(args):
         print(f"HTTP Error: {e.code}", file=sys.stderr)
         sys.exit(1)
     except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        sys.exit(1)
+        from backend.db import init_db
+        from backend.core.knowledge import get_knowledge
+
+        init_db()
+        item = get_knowledge(args.id)
+        if not item:
+            print(f"Error: Item '{args.id}' not found.", file=sys.stderr)
+            sys.exit(1)
+        offline_mode = True
 
     title = item.get("title", args.id)
     itype = item.get("type", "item")
@@ -228,6 +263,15 @@ def handle_delete(args):
         if confirm not in ("y", "yes"):
             print("Cancelled.")
             return
+
+    if offline_mode:
+        from backend.core.knowledge import delete_knowledge
+        if delete_knowledge(args.id):
+            print(f"[OK] Deleted [{itype}] '{title}' ({args.id}) [offline]")
+        else:
+            print(f"Error deleting item '{args.id}'.", file=sys.stderr)
+            sys.exit(1)
+        return
 
     del_url = f"{base_url}/api/items/{urllib.parse.quote(args.id)}"
     try:
@@ -245,23 +289,25 @@ def handle_export(args):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
         with urllib.request.urlopen(req, timeout=10.0) as res:
-            raw_data = res.read().decode()
+            parsed = json.loads(res.read().decode())
     except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
-        sys.exit(1)
+        from backend.db import init_db
+        from backend.core.portability import export_vault_data
+
+        init_db()
+        parsed = export_vault_data(version=2)
     except Exception as e:
         print(f"Error exporting vault: {e}", file=sys.stderr)
         sys.exit(1)
 
-    parsed = json.loads(raw_data)
     formatted = json.dumps(parsed, indent=2)
 
     if args.output:
         out_path = Path(args.output).resolve()
         out_path.write_text(formatted, encoding="utf-8")
-        total = parsed.get("total_items", len(parsed.get("items", [])))
-        print(f"[OK] Exported {total} items to {out_path}")
+        total_items = parsed.get("total_items", len(parsed.get("items", [])))
+        total_procs = parsed.get("total_processes", len(parsed.get("processes", [])))
+        print(f"[OK] Exported {total_items} items and {total_procs} processes to {out_path}")
     else:
         print(formatted)
 
@@ -280,25 +326,30 @@ def handle_import(args):
         payload = json.loads(content)
         if isinstance(payload, list):
             payload = {"version": 1, "items": payload}
-        elif "items" not in payload:
-            print("Error: JSON format must contain an 'items' array or be a list of items.", file=sys.stderr)
+        elif "items" not in payload and "processes" not in payload:
+            print("Error: JSON format must contain an 'items' or 'processes' array (or be a list of items).", file=sys.stderr)
             sys.exit(1)
 
-        req = urllib.request.Request(
-            f"{base_url}/api/import",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "User-Agent": "amber-cli"}
-        )
-        with urllib.request.urlopen(req, timeout=30.0) as res:
-            res_data = json.loads(res.read().decode())
-            imported_count = res_data.get("imported", 0)
-            print(f"[OK] {res_data.get('message', f'Successfully imported {imported_count} items.')}")
+        try:
+            req = urllib.request.Request(
+                f"{base_url}/api/import",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": "amber-cli"}
+            )
+            with urllib.request.urlopen(req, timeout=30.0) as res:
+                res_data = json.loads(res.read().decode())
+                imported_count = res_data.get("imported", 0)
+                print(f"[OK] {res_data.get('message', f'Successfully imported {imported_count} items.')}")
+        except urllib.error.URLError:
+            from backend.db import init_db
+            from backend.core.models import ImportRequest
+            from backend.core.portability import import_vault_data
+
+            init_db()
+            imp_items, imp_procs = import_vault_data(ImportRequest(**payload))
+            print(f"[OK] Imported {len(imp_items)} items and {len(imp_procs)} processes [offline]")
     except json.JSONDecodeError as e:
         print(f"Error: Invalid JSON file: {e}", file=sys.stderr)
-        sys.exit(1)
-    except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
         sys.exit(1)
     except Exception as e:
         print(f"Error importing vault: {e}", file=sys.stderr)
@@ -378,30 +429,54 @@ def fetch_fzf_items(query: str, item_type: str = "") -> str:
     lines = []
     try:
         if not query.strip():
-            url = f"{base_url}/api/items?limit=150"
-            if item_type:
-                url += f"&type={urllib.parse.quote(item_type)}"
-            req = urllib.request.Request(url, headers={"User-Agent": "amber-cli/fzf"})
-            with urllib.request.urlopen(req, timeout=2.0) as res:
-                data = json.loads(res.read().decode())
-                for item in data.get("items", []):
-                    title = f"[{item.get('type', '')}] {item.get('title', '')}"
-                    snippet = (item.get("payload") or "").replace("\n", " ")[:80]
-                    tags = item.get("tags") or ""
-                    raw_payload = (item.get("payload") or "").replace("\t", "    ")
-                    lines.append(f"{title}\t{snippet}\t{tags}\t{item.get('id', '')}\t{raw_payload}")
+            if item_type == "process":
+                url = f"{base_url}/api/processes?limit=150"
+                req = urllib.request.Request(url, headers={"User-Agent": "amber-cli/fzf"})
+                with urllib.request.urlopen(req, timeout=2.0) as res:
+                    data = json.loads(res.read().decode())
+                    for proc in data.get("processes", []):
+                        title = f"[process] {proc.get('title', '')}"
+                        snippet = (proc.get("objective") or "").replace("\n", " ")[:80]
+                        tags = proc.get("tags") or ""
+                        raw_payload = (proc.get("objective") or "").replace("\t", "    ")
+                        lines.append(f"{title}\t{snippet}\t{tags}\t{proc.get('id', '')}\t{raw_payload}")
+            else:
+                url = f"{base_url}/api/items?limit=150"
+                if item_type:
+                    url += f"&type={urllib.parse.quote(item_type)}"
+                req = urllib.request.Request(url, headers={"User-Agent": "amber-cli/fzf"})
+                with urllib.request.urlopen(req, timeout=2.0) as res:
+                    data = json.loads(res.read().decode())
+                    for item in data.get("items", []):
+                        title = f"[{item.get('type', '')}] {item.get('title', '')}"
+                        snippet = (item.get("payload") or "").replace("\n", " ")[:80]
+                        tags = item.get("tags") or ""
+                        raw_payload = (item.get("payload") or "").replace("\t", "    ")
+                        lines.append(f"{title}\t{snippet}\t{tags}\t{item.get('id', '')}\t{raw_payload}")
         else:
-            url = f"{base_url}/api/search?q={urllib.parse.quote(query)}&limit=100"
-            if item_type:
-                url += f"&type={urllib.parse.quote(item_type)}"
+            if item_type == "process":
+                url = f"{base_url}/api/search?q={urllib.parse.quote(query)}&scope=processes&limit=100"
+            elif not item_type:
+                url = f"{base_url}/api/search?q={urllib.parse.quote(query)}&scope=all&limit=100"
+            else:
+                url = f"{base_url}/api/search?q={urllib.parse.quote(query)}&scope=knowledge&type={urllib.parse.quote(item_type)}&limit=100"
             req = urllib.request.Request(url, headers={"User-Agent": "amber-cli/fzf"})
             with urllib.request.urlopen(req, timeout=2.0) as res:
                 data = json.loads(res.read().decode())
                 for item in data.get("results", []):
-                    title = f"[{item.get('type', '')}] {item.get('title', '')}"
-                    snippet = (item.get("payload") or "").replace("\n", " ")[:80]
+                    is_proc = item.get("record_kind") == "process" or item.get("type") == "process"
+                    title = f"[{'process' if is_proc else item.get('type', '')}] {item.get('title', '')}"
+                    if is_proc:
+                        first_cmd = ""
+                        steps = item.get("steps") or []
+                        if steps and steps[0].get("command"):
+                            first_cmd = steps[0]["command"]
+                        snippet = (item.get("objective") or "").replace("\n", " ")[:80]
+                        raw_payload = (first_cmd or item.get("objective") or "").replace("\t", "    ")
+                    else:
+                        snippet = (item.get("payload") or "").replace("\n", " ")[:80]
+                        raw_payload = (item.get("payload") or "").replace("\t", "    ")
                     tags = item.get("tags") or ""
-                    raw_payload = (item.get("payload") or "").replace("\t", "    ")
                     lines.append(f"{title}\t{snippet}\t{tags}\t{item.get('id', '')}\t{raw_payload}")
     except Exception:
         pass
@@ -409,19 +484,35 @@ def fetch_fzf_items(query: str, item_type: str = "") -> str:
 
 def handle_search(query: str, limit: int = 10, item_type: str = "", copy_first: bool = False, open_first: bool = False):
     base_url = get_base_url()
-    params = f"q={urllib.parse.quote(query)}&limit={limit}"
-    if item_type:
-        params += f"&type={urllib.parse.quote(item_type)}"
+    if item_type == "process":
+        scope = "processes"
+        params = f"q={urllib.parse.quote(query)}&scope=processes&limit={limit}"
+    elif not item_type:
+        scope = "all"
+        params = f"q={urllib.parse.quote(query)}&scope=all&limit={limit}"
+    else:
+        scope = "knowledge"
+        params = f"q={urllib.parse.quote(query)}&scope=knowledge&type={urllib.parse.quote(item_type)}&limit={limit}"
 
     url = f"{base_url}/api/search?{params}"
+    offline_mode = False
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "amber-cli"})
         with urllib.request.urlopen(req, timeout=5.0) as res:
             data = json.loads(res.read().decode())
     except urllib.error.URLError:
-        print(f"Error: Amber daemon is not running on {base_url}", file=sys.stderr)
-        print("Start it with: amber-server (or systemctl --user start amber)", file=sys.stderr)
-        sys.exit(1)
+        from backend.db import init_db
+        from backend.core.retrieval import search_vault
+
+        init_db()
+        data = search_vault(
+            query=query,
+            scope=scope,
+            item_type=None if scope != "knowledge" else item_type,
+            limit=limit,
+            mode="lexical",
+        )
+        offline_mode = True
     except Exception as e:
         print(f"Search error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -436,16 +527,35 @@ def handle_search(query: str, limit: int = 10, item_type: str = "", copy_first: 
 
     if copy_first:
         top = results[0]
-        copy_to_clipboard(top.get("payload", ""))
-        touch_item(base_url, top.get("id", ""))
+        is_proc = top.get("record_kind") == "process" or top.get("type") == "process"
+        if is_proc:
+            steps = top.get("steps") or []
+            copy_text = (steps[0].get("command") if steps and steps[0].get("command") else None) or top.get("objective", "")
+        else:
+            copy_text = top.get("payload", "")
+        copy_to_clipboard(copy_text)
+        if offline_mode:
+            if is_proc:
+                from backend.core.processes import record_process_use
+                record_process_use(top.get("id", ""))
+            else:
+                from backend.core.knowledge import touch_knowledge
+                touch_knowledge(top.get("id", ""))
+        else:
+            touch_item(base_url, top.get("id", ""), is_process=is_proc)
         print(f"[COPIED TO CLIPBOARD] {top.get('title', '')}")
-        print(top.get("payload", ""))
+        print(copy_text)
         return
 
     if open_first:
         top = results[0]
+        is_proc = top.get("record_kind") == "process" or top.get("type") == "process"
+        if is_proc:
+            print(f"[PROCESS] {top.get('title', '')} — view full steps with: amber process get {top.get('id', '')}")
+            return
         target_url = top.get("source_url") or top.get("payload", "")
-        touch_item(base_url, top.get("id", ""))
+        if not offline_mode:
+            touch_item(base_url, top.get("id", ""))
         print(f"[OPENING IN BROWSER] {top.get('title', '')} -> {target_url}")
         webbrowser.open(target_url)
         return
@@ -457,11 +567,26 @@ def handle_search(query: str, limit: int = 10, item_type: str = "", copy_first: 
     DIM = "\033[2m"
     RESET = "\033[0m"
 
-    print(f"{BOLD}Results for:{RESET} '{query}' {DIM}({total_hits} hits in {elapsed_ms}ms){RESET}\n")
+    mode_tag = " [offline lexical]" if offline_mode else ""
+    print(f"{BOLD}Results for:{RESET} '{query}' {DIM}({total_hits} hits in {elapsed_ms}ms{mode_tag}){RESET}\n")
 
     for idx, item in enumerate(results, start=1):
         item_id = item.get("id", "")
-        item_type = item.get("type", "note")
+        is_proc = item.get("record_kind") == "process" or item.get("type") == "process"
+        if is_proc:
+            title = item.get("title", "")
+            objective = item.get("objective", "")
+            steps = item.get("steps") or []
+            use_count = item.get("use_count", 0)
+            print(f"{BOLD}{CYAN}[{idx}] [process] {title}{RESET} {DIM}(v{item.get('version', 1)}, {len(steps)} steps, used {use_count}x){RESET}")
+            print(f"    Objective: {objective}")
+            if steps and steps[0].get("command"):
+                print(f"    {GREEN}$ {steps[0]['command']}{RESET}")
+            print(f"    {DIM}ID: {item_id} | View: amber process get {item_id}{RESET}")
+            print()
+            continue
+
+        item_type_val = item.get("type", "note")
         title = item.get("title", "")
         payload = item.get("payload", "")
         context = item.get("context")
@@ -470,7 +595,7 @@ def handle_search(query: str, limit: int = 10, item_type: str = "", copy_first: 
         tags = item.get("tags")
         use_count = item.get("use_count", 0)
 
-        print(f"{BOLD}{CYAN}[{idx}] [{item_type}] {title}{RESET} {DIM}(used {use_count}x){RESET}")
+        print(f"{BOLD}{CYAN}[{idx}] [{item_type_val}] {title}{RESET} {DIM}(used {use_count}x){RESET}")
         print(f"    {GREEN}{payload}{RESET}")
         if notes:
             print(f"    {DIM}Notes: {notes}{RESET}")
@@ -815,6 +940,7 @@ def main():
 
     if len(sys.argv) > 1 and sys.argv[1] == "save":
         save_parser = argparse.ArgumentParser(prog="amber save", description="Preserve a command, bookmark, or note")
+        save_parser.add_argument("text", nargs="*", help="Positional payload (type and title auto-inferred)")
         save_parser.add_argument("-c", "--cmd", "--command", help="Preserve a shell command")
         save_parser.add_argument("-u", "--url", help="Preserve a bookmark URL")
         save_parser.add_argument("-q", "--quote", help="Preserve a highlighted quote")

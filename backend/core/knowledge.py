@@ -3,7 +3,7 @@ import uuid
 from typing import Optional, Dict, Any, List
 from urllib.parse import urlparse
 
-from backend.config import EMBEDDING_MODEL, EMBED_TEXT_TRUNCATE_CHARS
+from backend.config import DATA_DIR, EMBEDDING_MODEL, EMBED_TEXT_TRUNCATE_CHARS
 from backend.db import (
     get_db,
     upsert_item,
@@ -165,7 +165,16 @@ def list_knowledge(
 
 
 def delete_knowledge(item_id: str) -> bool:
-    return delete_item(item_id)
+    deleted = delete_item(item_id)
+    if deleted:
+        docs_dir = DATA_DIR / "documents"
+        if docs_dir.exists():
+            for stored in docs_dir.glob(f"{item_id}.*"):
+                try:
+                    stored.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    return deleted
 
 
 def touch_knowledge(item_id: str) -> bool:

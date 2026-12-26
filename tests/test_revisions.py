@@ -204,3 +204,54 @@ def test_cli_process_history_and_restore_without_daemon():
     finally:
         if os.path.exists(db_path):
             os.remove(db_path)
+
+
+def test_clear_optional_fields_and_export_v2_preserves_revisions():
+    from backend.core.processes import get_process, remove_process
+    from backend.core.portability import export_vault_data, import_vault_data
+    from backend.core.models import ImportRequest
+
+    proc = create_process(
+        title="Clearable Fields Process",
+        objective="Verify clearing optional metadata and exporting revisions",
+        description="Initial description",
+        environment="Ubuntu 24.04",
+        category="ops",
+        tags="alpha,beta",
+        prerequisites=["sudo access"],
+        warnings=["Be careful"],
+        steps=[ProcessStepInput(instruction="Step one", command="echo 1")],
+    )
+    pid = proc["id"]
+
+    # Clear optional fields explicitly using "" and []
+    cleared = update_process(
+        process_id=pid,
+        description="",
+        environment="",
+        category="",
+        tags="",
+        prerequisites=[],
+        warnings=[],
+        change_note="Cleared optional fields",
+    )
+    assert cleared["version"] == 2
+    assert cleared["description"] is None
+    assert cleared["environment"] is None
+    assert cleared["category"] is None
+    assert cleared["tags"] is None
+    assert cleared["prerequisites"] == []
+    assert cleared["warnings"] == []
+
+    # Export v2 -> Delete -> Re-import v2 -> Verify both v1 and v2 revisions survived!
+    backup = export_vault_data(version=2)
+    assert remove_process(pid) is True
+    assert get_process(pid) is None
+
+    import_vault_data(ImportRequest(**backup))
+    revs = list_process_revisions(pid)
+    assert [r["version"] for r in revs] == [2, 1]
+    assert revs[0]["change_note"] == "Cleared optional fields"
+    assert revs[1]["snapshot"]["environment"] == "Ubuntu 24.04"
+
+    remove_process(pid)

@@ -47,6 +47,7 @@ fi
 mkdir -p "${BIN_DIR}"
 ln -sf "${REPO_DIR}/.venv/bin/amber" "${BIN_DIR}/amber"
 ln -sf "${REPO_DIR}/.venv/bin/amber-server" "${BIN_DIR}/amber-server"
+ln -sf "${REPO_DIR}/.venv/bin/amber-mcp" "${BIN_DIR}/amber-mcp"
 ln -sf "${REPO_DIR}/cli/amber-popup" "${BIN_DIR}/amber-popup"
 
 # 5. Setup Systemd Service
@@ -81,6 +82,7 @@ fi
 echo ""
 echo "Amber installed successfully!"
 echo "• CLI binary: ${BIN_DIR}/amber"
+echo "• MCP server: ${BIN_DIR}/amber-mcp"
 echo "• Desktop popup: ${BIN_DIR}/amber-popup"
 echo "• Web UI: http://127.0.0.1:7474"
 echo ""

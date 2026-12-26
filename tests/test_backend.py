@@ -1,5 +1,6 @@
 import os
 import tempfile
+import numpy as np
 import pytest
 
 # Use a temporary database for tests
@@ -51,7 +52,22 @@ def test_fts_search():
     assert len(results_prefix) >= 1
 
 
-def test_hybrid_search_with_embeddings():
+def _fake_topic_embed(text: str) -> np.ndarray:
+    """Deterministic orthogonal topic vectors so hybrid vector tests run 100% offline."""
+    low = text.lower()
+    vec = np.zeros(384, dtype=np.float32)
+    if any(k in low for k in ("python", "venv", "environment", "virtualenv")):
+        vec[0] = 1.0
+    elif any(k in low for k in ("coffee", "blueberry", "roaster", "beans", "ethiopian")):
+        vec[1] = 1.0
+    else:
+        vec[2] = 1.0
+    return vec
+
+
+def test_hybrid_search_with_embeddings(monkeypatch):
+    monkeypatch.setattr("backend.search.embed_text", _fake_topic_embed)
+
     # Insert another item for coffee site test
     coffee_id = "coffee-1"
     upsert_item(
@@ -67,11 +83,11 @@ def test_hybrid_search_with_embeddings():
 
     # Embed both items
     item1 = get_item("test-1")
-    vec1 = embed_text(f"{item1['title']}\n{item1['payload']}\n{item1['notes']}")
+    vec1 = _fake_topic_embed(f"{item1['title']}\n{item1['payload']}\n{item1['notes']}")
     save_embedding("test-1", EMBEDDING_MODEL, vec1.tobytes())
 
     item2 = get_item(coffee_id)
-    vec2 = embed_text(f"{item2['title']}\n{item2['payload']}\n{item2['notes']}")
+    vec2 = _fake_topic_embed(f"{item2['title']}\n{item2['payload']}\n{item2['notes']}")
     save_embedding(coffee_id, EMBEDDING_MODEL, vec2.tobytes())
 
     # Search for semantic query without direct keyword match in title
@@ -94,7 +110,8 @@ def test_touch_and_delete():
     assert get_item("test-1") is None
 
 
-def test_non_matching_query_returns_empty():
+def test_non_matching_query_returns_empty(monkeypatch):
+    monkeypatch.setattr("backend.search.embed_text", _fake_topic_embed)
     # Searching for non-existent unrelated terms must return 0 results
     results = hybrid_search("quantum astronaut telescope moon")
     assert len(results) == 0

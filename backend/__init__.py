@@ -1,1 +1,1 @@
-"""mygoogle backend package."""
+"""Amber backend package."""

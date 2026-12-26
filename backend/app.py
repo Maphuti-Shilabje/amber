@@ -401,13 +401,16 @@ async def import_vault(req: ImportRequest, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=400, detail=str(e))
 
     for saved in imported_items:
-        background_tasks.add_task(
-            process_and_index_item,
-            item_id=saved["id"],
-            payload_text=saved["payload"],
-            auto_scrape=False,
-            source_url=saved["source_url"],
-        )
+        if saved["type"] == "document":
+            background_tasks.add_task(index_document_chunks, saved["id"])
+        else:
+            background_tasks.add_task(
+                process_and_index_item,
+                item_id=saved["id"],
+                payload_text=saved["payload"],
+                auto_scrape=False,
+                source_url=saved["source_url"],
+            )
 
     for pid in imported_process_ids:
         background_tasks.add_task(index_process_embedding, pid)

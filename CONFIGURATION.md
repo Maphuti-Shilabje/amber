@@ -33,9 +33,12 @@ These variables control the hybrid ranking algorithm combining SQLite FTS5 (BM25
 | Environment Variable | Type | Default | Valid / Recommended Range | Description & Impact |
 | :--- | :--- | :--- | :--- | :--- |
 | `AMBER_EMBED_MODEL` | string | `BAAI/bge-small-en-v1.5` | Any FastEmbed model | Pre-trained ONNX embedding model. `bge-small-en-v1.5` produces 384-dimensional vectors with minimal CPU/RAM overhead (~115MB model weights). |
+| `AMBER_MODEL_CACHE_DIR` | path | `~/.local/share/amber/models` | Valid directory path | Persistent local cache directory for ONNX embedding weights so models survive system reboots. |
 | `AMBER_EMBED_DIM` | int | `384` | Model-dependent | Dimensionality of the embedding vectors. Must match the chosen model. |
 | `AMBER_EMBED_TRUNCATE_CHARS` | int | `2000` | `500` - `10000` | Character limit for scraped text passed to the embedding generator. |
 | `AMBER_MODEL_IDLE_TIMEOUT_SEC` | int | `300` | `0` (immediate), `-1` (never), `30`–`3600` | Seconds of inactivity before unloading the ONNX model from RAM to drop daemon memory footprint back down to ~45MB. |
+| `AMBER_DISABLE_EMBEDDINGS` | int | `0` | `0` or `1` | When set to `1`, `amber-mcp` defaults `search_knowledge` to pure SQLite FTS5 lexical search with zero ONNX memory overhead. |
+| `AMBER_MCP_NO_DAEMON` | int | `0` | `0` or `1` | When set to `1`, `amber-mcp` always searches SQLite directly instead of opportunistically reusing the running HTTP daemon. |
 
 ---
 

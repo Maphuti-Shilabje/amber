@@ -1,5 +1,5 @@
 /* =============================================================================
-   mygoogle — a local memory daemon, styled like the terminal it lives next to.
+   Amber — a local memory daemon, styled like the terminal it lives next to.
    One signature accent (warm amber), everything else disciplined grayscale.
    Monospace carries the UI chrome; a plain sans carries reading content.
    ============================================================================= */
@@ -1217,6 +1217,12 @@ input:focus, select:focus, textarea:focus {
     text-decoration: underline;
 }
 
+.reader-domain:not([href]) {
+    color: var(--text-dim);
+    cursor: default;
+    text-decoration: none;
+}
+
 .reader-origin-sep {
     font-size: 10px;
 }
@@ -1644,6 +1650,25 @@ input:focus, select:focus, textarea:focus {
     font-family: var(--font-mono) !important;
     font-size: 12px !important;
     color: #a7f3d0 !important;
+}
+
+.proc-step-extra-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.proc-step-extra-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+
+.proc-step-extra-grid input {
+    font-size: 11.5px !important;
+    padding: 6px 8px !important;
 }
 
 .modal-actions-split {

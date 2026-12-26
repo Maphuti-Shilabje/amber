@@ -316,11 +316,11 @@ def update_process(
 
         new_title = title.strip() if title and title.strip() else existing["title"]
         new_objective = objective.strip() if objective and objective.strip() else existing["objective"]
-        new_description = description if description is not None else existing["description"]
+        new_description = (description.strip() or None) if description is not None else existing["description"]
         new_prereqs = (
             _encode_json_list(prerequisites) if prerequisites is not None else existing["prerequisites"]
         )
-        new_env = environment if environment is not None else existing["environment"]
+        new_env = (environment.strip() or None) if environment is not None else existing["environment"]
 
         if warnings is not None:
             if append_warnings:
@@ -334,8 +334,8 @@ def update_process(
         else:
             new_warnings = existing["warnings"]
 
-        new_tags = tags if tags is not None else existing["tags"]
-        new_category = category if category is not None else existing["category"]
+        new_tags = (tags.strip() or None) if tags is not None else existing["tags"]
+        new_category = (category.strip() or None) if category is not None else existing["category"]
         new_version = (existing["version"] or 1) + 1
 
         cursor.execute(
@@ -619,8 +619,43 @@ def get_all_processes_for_export() -> List[Dict[str, Any]]:
     for pid in ids:
         proc = get_process(pid, include_sources=True)
         if proc:
+            proc["revisions"] = list_process_revisions(pid)
             exported.append(proc)
     return exported
+
+
+def restore_imported_revisions(process_id: str, revisions: List[Any]) -> None:
+    """Restores exported revision snapshots into process_revisions without overwriting existing rows."""
+    if not revisions:
+        return
+    now = int(time.time() * 1000)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        for rev in revisions:
+            if isinstance(rev, dict):
+                ver = rev.get("version")
+                snap = rev.get("snapshot")
+                note = rev.get("change_note")
+                ts = rev.get("created_at") or now
+            else:
+                ver = rev.version
+                snap = rev.snapshot
+                note = rev.change_note
+                ts = rev.created_at or now
+            if ver is None or not snap:
+                continue
+            cursor.execute(
+                """
+                INSERT INTO process_revisions (
+                    id, process_id, version, snapshot_json, change_note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(process_id, version) DO UPDATE SET
+                    snapshot_json = excluded.snapshot_json,
+                    change_note = COALESCE(excluded.change_note, process_revisions.change_note),
+                    created_at = excluded.created_at;
+                """,
+                (str(uuid.uuid4()), process_id, int(ver), json.dumps(snap), note, int(ts)),
+            )
 
 
 def remove_process(process_id: str) -> bool:

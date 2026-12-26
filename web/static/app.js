@@ -927,32 +927,46 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 2200);
     }
 
-    let lastFocusedBeforeModal = null;
+    const modalFocusStack = [];
 
-    function getFocusableModalElements() {
-        return Array.from(
-            modalIngest.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
-        ).filter(el => !el.disabled && el.offsetParent !== null);
+    function pushModalFocus() {
+        modalFocusStack.push(document.activeElement);
     }
 
-    function trapModalFocus(e) {
-        if (e.key !== "Tab") return;
-        const focusable = getFocusableModalElements();
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-
-        if (e.shiftKey && document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
+    function popModalFocus() {
+        const prev = modalFocusStack.pop();
+        if (prev && typeof prev.focus === "function") {
+            prev.focus();
         }
     }
 
+    function createFocusTrap(modalEl) {
+        return function (e) {
+            if (e.key !== "Tab" || !modalEl) return;
+            const focusable = Array.from(
+                modalEl.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+            ).filter(el => !el.disabled && el.offsetParent !== null);
+            if (focusable.length === 0) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
+        };
+    }
+
+    const trapIngestFocus = createFocusTrap(modalIngest);
+    const trapReaderFocus = createFocusTrap(modalReader);
+    const trapProcessViewFocus = createFocusTrap(modalProcessView);
+    const trapProcessFormFocus = createFocusTrap(modalProcessForm);
+
     function openModal() {
-        lastFocusedBeforeModal = document.activeElement;
+        pushModalFocus();
         modalIngest.classList.remove("hidden");
         titleManuallyEdited = false;
         if (extraFields) {
@@ -965,16 +979,13 @@ document.addEventListener("DOMContentLoaded", () => {
             inputPayload.focus();
         }
         updateLiveDetection();
-        modalIngest.addEventListener("keydown", trapModalFocus);
+        modalIngest.addEventListener("keydown", trapIngestFocus);
     }
 
     function closeModal() {
         modalIngest.classList.add("hidden");
-        modalIngest.removeEventListener("keydown", trapModalFocus);
-        if (lastFocusedBeforeModal) {
-            lastFocusedBeforeModal.focus();
-            lastFocusedBeforeModal = null;
-        }
+        modalIngest.removeEventListener("keydown", trapIngestFocus);
+        popModalFocus();
     }
 
     function getReadingTime(text) {
@@ -1061,50 +1072,39 @@ document.addEventListener("DOMContentLoaded", () => {
         return html;
     }
 
-    function trapReaderFocus(e) {
-        if (e.key !== "Tab" || !modalReader) return;
-        const focusable = Array.from(
-            modalReader.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
-        ).filter(el => !el.disabled && el.offsetParent !== null);
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-
-        if (e.shiftKey && document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-        }
-    }
-
     function openReader(item) {
         if (!item || !modalReader) return;
         currentReaderItem = item;
-        lastFocusedBeforeModal = document.activeElement;
+        pushModalFocus();
 
         readerTitle.textContent = item.title || "Untitled";
 
         const originSep = modalReader.querySelector(".reader-origin-sep");
+        const isWebUrl = Boolean(item.source_url && /^https?:\/\//i.test(item.source_url));
 
-        if (item.source_url) {
+        if (isWebUrl) {
             try {
                 const host = new URL(item.source_url).hostname.replace(/^www\./, "");
                 readerDomain.textContent = host;
-                readerDomain.href = item.source_url;
-                readerDomain.classList.remove("hidden");
-                if (originSep) originSep.classList.remove("hidden");
             } catch (_) {
                 readerDomain.textContent = item.source_url;
-                readerDomain.href = item.source_url;
-                readerDomain.classList.remove("hidden");
             }
+            readerDomain.setAttribute("href", item.source_url);
+            readerDomain.classList.remove("hidden");
+            if (originSep) originSep.classList.remove("hidden");
             if (btnReaderVisit) {
                 btnReaderVisit.href = item.source_url;
                 btnReaderVisit.classList.remove("hidden");
             }
+        } else if (item.source_url) {
+            const baseName = item.source_url.split("/").pop() || item.source_url;
+            readerDomain.textContent = baseName;
+            readerDomain.removeAttribute("href");
+            readerDomain.classList.remove("hidden");
+            if (originSep) originSep.classList.remove("hidden");
+            if (btnReaderVisit) btnReaderVisit.classList.add("hidden");
         } else {
+            readerDomain.removeAttribute("href");
             readerDomain.classList.add("hidden");
             if (originSep) originSep.classList.add("hidden");
             if (btnReaderVisit) btnReaderVisit.classList.add("hidden");
@@ -1120,7 +1120,7 @@ document.addEventListener("DOMContentLoaded", () => {
             readerStats.textContent = getReadingTime(textToDisplay).timeStr;
             readerContent.classList.remove("hidden");
             readerEmpty.classList.add("hidden");
-        } else if (item.source_url) {
+        } else if (isWebUrl) {
             readerStats.textContent = "Uncached";
             readerContent.classList.add("hidden");
             readerEmpty.classList.remove("hidden");
@@ -1146,10 +1146,7 @@ document.addEventListener("DOMContentLoaded", () => {
         modalReader.classList.add("hidden");
         modalReader.removeEventListener("keydown", trapReaderFocus);
         currentReaderItem = null;
-        if (lastFocusedBeforeModal) {
-            lastFocusedBeforeModal.focus();
-            lastFocusedBeforeModal = null;
-        }
+        popModalFocus();
     }
 
     if (btnReaderClose) {
@@ -1639,8 +1636,11 @@ document.addEventListener("DOMContentLoaded", () => {
             currentViewedProcess = proc;
             guidedMode = false;
             guidedStepIndex = 0;
+            const wasHidden = modalProcessView.classList.contains("hidden");
+            if (wasHidden) {
+                pushModalFocus();
+            }
             if (processViewHistory) processViewHistory.classList.add("hidden");
-            lastFocusedBeforeModal = document.activeElement;
 
             const steps = proc.steps || [];
             processViewMeta.textContent = `v${proc.version || 1} · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
@@ -1726,6 +1726,8 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             modalProcessView.classList.remove("hidden");
+            modalProcessView.removeEventListener("keydown", trapProcessViewFocus);
+            modalProcessView.addEventListener("keydown", trapProcessViewFocus);
             if (btnProcessViewClose) btnProcessViewClose.focus();
 
             // Record usage in background
@@ -1739,16 +1741,17 @@ document.addEventListener("DOMContentLoaded", () => {
     function closeProcessView() {
         if (!modalProcessView) return;
         modalProcessView.classList.add("hidden");
+        modalProcessView.removeEventListener("keydown", trapProcessViewFocus);
         currentViewedProcess = null;
-        if (lastFocusedBeforeModal) {
-            lastFocusedBeforeModal.focus();
-            lastFocusedBeforeModal = null;
-        }
+        popModalFocus();
     }
 
     function addProcessStepRow(stepData = {}) {
         if (!procStepsEditor) return;
         const idx = procStepsEditor.children.length + 1;
+        const hasDetails = Boolean(
+            stepData.expected_result || stepData.validation || stepData.warning || stepData.recovery
+        );
         const row = document.createElement("div");
         row.className = "proc-step-row";
         row.innerHTML = `
@@ -1759,7 +1762,27 @@ document.addEventListener("DOMContentLoaded", () => {
             <input type="text" class="proc-step-title-input" placeholder="Step heading (optional)" value="${escapeHtml(stepData.title || "")}">
             <textarea class="proc-step-instruction-input" rows="2" placeholder="Instruction (required)" required>${escapeHtml(stepData.instruction || "")}</textarea>
             <input type="text" class="proc-step-cmd-input" placeholder="Command or snippet (optional)" value="${escapeHtml(stepData.command || "")}">
+            <button type="button" class="btn-toggle-extra btn-toggle-step-details">${hasDetails ? "− Hide step details" : "+ Step details (expected, validate, warning, recovery)"}</button>
+            <div class="proc-step-extra-wrap${hasDetails ? "" : " hidden"}">
+                <div class="proc-step-extra-grid">
+                    <input type="text" class="proc-step-expected-input" placeholder="Expected result (optional)" value="${escapeHtml(stepData.expected_result || "")}">
+                    <input type="text" class="proc-step-validation-input" placeholder="Validation check (optional)" value="${escapeHtml(stepData.validation || "")}">
+                    <input type="text" class="proc-step-warning-input" placeholder="Step warning (optional)" value="${escapeHtml(stepData.warning || "")}">
+                    <input type="text" class="proc-step-recovery-input" placeholder="Recovery / rollback (optional)" value="${escapeHtml(stepData.recovery || "")}">
+                </div>
+            </div>
         `;
+
+        const toggleDetailsBtn = row.querySelector(".btn-toggle-step-details");
+        const extraWrap = row.querySelector(".proc-step-extra-wrap");
+        if (toggleDetailsBtn && extraWrap) {
+            toggleDetailsBtn.addEventListener("click", () => {
+                const isHidden = extraWrap.classList.toggle("hidden");
+                toggleDetailsBtn.textContent = isHidden
+                    ? "+ Step details (expected, validate, warning, recovery)"
+                    : "− Hide step details";
+            });
+        }
 
         const rmBtn = row.querySelector(".btn-remove-step");
         rmBtn.addEventListener("click", () => {
@@ -1779,7 +1802,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function openProcessForm(existingProc = null, sourceItem = null) {
         if (!modalProcessForm) return;
-        lastFocusedBeforeModal = document.activeElement;
+        pushModalFocus();
         formProcess.reset();
         procStepsEditor.innerHTML = "";
         if (procSourceId) procSourceId.value = "";
@@ -1823,16 +1846,16 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         modalProcessForm.classList.remove("hidden");
+        modalProcessForm.removeEventListener("keydown", trapProcessFormFocus);
+        modalProcessForm.addEventListener("keydown", trapProcessFormFocus);
         procTitle.focus();
     }
 
     function closeProcessForm() {
         if (!modalProcessForm) return;
         modalProcessForm.classList.add("hidden");
-        if (lastFocusedBeforeModal) {
-            lastFocusedBeforeModal.focus();
-            lastFocusedBeforeModal = null;
-        }
+        modalProcessForm.removeEventListener("keydown", trapProcessFormFocus);
+        popModalFocus();
     }
 
     if (btnOpenProcess) {
@@ -1918,7 +1941,11 @@ document.addEventListener("DOMContentLoaded", () => {
             const steps = stepRows.map((row) => ({
                 title: row.querySelector(".proc-step-title-input").value.trim() || null,
                 instruction: row.querySelector(".proc-step-instruction-input").value.trim(),
-                command: row.querySelector(".proc-step-cmd-input").value.trim() || null
+                command: row.querySelector(".proc-step-cmd-input").value.trim() || null,
+                expected_result: row.querySelector(".proc-step-expected-input").value.trim() || null,
+                validation: row.querySelector(".proc-step-validation-input").value.trim() || null,
+                warning: row.querySelector(".proc-step-warning-input").value.trim() || null,
+                recovery: row.querySelector(".proc-step-recovery-input").value.trim() || null
             })).filter(s => s.instruction);
 
             if (steps.length === 0) {
@@ -1930,26 +1957,28 @@ document.addEventListener("DOMContentLoaded", () => {
             const prereqs = splitLines(procPrereqs.value);
             const warns = splitLines(procWarnings.value);
 
+            const editId = procEditId.value.trim();
+            const isEdit = Boolean(editId);
+
             const body = {
                 title: titleVal,
                 objective: objVal,
                 steps,
-                description: procDescription.value.trim() || null,
-                environment: procEnvironment.value.trim() || null,
-                category: procCategory.value.trim() || null,
-                tags: procTags.value.trim() || null,
-                prerequisites: prereqs.length ? prereqs : null,
-                warnings: warns.length ? warns : null
+                description: isEdit ? procDescription.value.trim() : (procDescription.value.trim() || null),
+                environment: isEdit ? procEnvironment.value.trim() : (procEnvironment.value.trim() || null),
+                category: isEdit ? procCategory.value.trim() : (procCategory.value.trim() || null),
+                tags: isEdit ? procTags.value.trim() : (procTags.value.trim() || null),
+                prerequisites: isEdit ? prereqs : (prereqs.length ? prereqs : null),
+                warnings: isEdit ? warns : (warns.length ? warns : null)
             };
 
-            const editId = procEditId.value.trim();
             const sourceId = procSourceId ? procSourceId.value.trim() : "";
             if (sourceId) {
                 body.source_item_ids = [sourceId];
             }
-            const url = editId ? `/api/processes/${editId}` : "/api/processes";
-            const method = editId ? "PATCH" : "POST";
-            if (editId) {
+            const url = isEdit ? `/api/processes/${editId}` : "/api/processes";
+            const method = isEdit ? "PATCH" : "POST";
+            if (isEdit) {
                 body.replace_steps = true;
             }
 

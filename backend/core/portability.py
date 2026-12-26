@@ -4,7 +4,12 @@ from typing import Dict, Any, List, Tuple
 from backend.db import get_all_items
 from backend.core.models import ImportRequest
 from backend.core.knowledge import save_knowledge
-from backend.core.processes import create_process, get_all_processes_for_export
+from backend.core.documents import rebuild_document_chunks
+from backend.core.processes import (
+    create_process,
+    get_all_processes_for_export,
+    restore_imported_revisions,
+)
 
 
 def export_vault_data(version: int = 2) -> Dict[str, Any]:
@@ -46,6 +51,8 @@ def import_vault_data(req: ImportRequest) -> Tuple[List[Dict[str, Any]], List[st
             last_used_at=it.last_used_at,
         )
         saved["payload"] = it.payload
+        if saved["type"] == "document" and it.raw_content:
+            rebuild_document_chunks(saved["id"], it.raw_content, fmt_hint=it.context)
         imported_items.append(saved)
 
     imported_process_ids: List[str] = []
@@ -71,6 +78,8 @@ def import_vault_data(req: ImportRequest) -> Tuple[List[Dict[str, Any]], List[st
             sources=proc.sources,
         )
         if created:
+            if proc.revisions:
+                restore_imported_revisions(created["id"], proc.revisions)
             imported_process_ids.append(created["id"])
 
     return imported_items, imported_process_ids

@@ -2,11 +2,19 @@ import { ActionPanel, Action, List, getPreferenceValues, showToast, Toast } from
 import { useState, useEffect } from "react";
 import fetch from "node-fetch";
 
+interface AmberProcessStep {
+  command?: string;
+  instruction: string;
+}
+
 interface AmberItem {
   id: string;
   type: string;
+  record_kind?: string;
   title: string;
-  payload: string;
+  payload?: string;
+  objective?: string;
+  steps?: AmberProcessStep[];
   source_url?: string;
   notes?: string;
   tags?: string;
@@ -30,7 +38,7 @@ export default function Command() {
       setIsLoading(true);
       try {
         const url = searchText.trim()
-          ? `${baseUrl}/api/search?q=${encodeURIComponent(searchText.trim())}&limit=25`
+          ? `${baseUrl}/api/search?q=${encodeURIComponent(searchText.trim())}&scope=all&limit=25`
           : `${baseUrl}/api/items?limit=25`;
 
         const res = await fetch(url);
@@ -53,9 +61,12 @@ export default function Command() {
     return () => clearTimeout(timer);
   }, [searchText, baseUrl]);
 
-  async function touchItem(id: string) {
+  async function touchItem(id: string, isProcess = false) {
     try {
-      await fetch(`${baseUrl}/api/items/${id}/touch`, { method: "POST" });
+      const endpoint = isProcess
+        ? `${baseUrl}/api/processes/${id}/touch`
+        : `${baseUrl}/api/items/${id}/touch`;
+      await fetch(endpoint, { method: "POST" });
     } catch {
       // Ignore background touch errors
     }
@@ -65,43 +76,48 @@ export default function Command() {
     <List
       isLoading={isLoading}
       onSearchTextChange={setSearchText}
-      searchBarPlaceholder="Search preserved commands, quotes, and notes..."
+      searchBarPlaceholder="Search preserved commands, processes, quotes, and notes..."
       throttle
     >
-      {items.map((item) => (
-        <List.Item
-          key={item.id}
-          title={item.title}
-          subtitle={item.payload.replace(/\n/g, " ")}
-          accessories={[
-            { tag: item.type },
-            item.use_count ? { text: `Used ${item.use_count}x` } : {},
-          ]}
-          actions={
-            <ActionPanel>
-              <Action.CopyToClipboard
-                title="Copy Payload to Clipboard"
-                content={item.payload}
-                onCopy={() => touchItem(item.id)}
-              />
-              {item.source_url && (
-                <Action.OpenInBrowser
-                  title="Open Source Link"
-                  url={item.source_url}
-                  onOpen={() => touchItem(item.id)}
-                />
-              )}
-              {item.notes && (
+      {items.map((item) => {
+        const isProcess = item.record_kind === "process" || item.type === "process";
+        const primaryText =
+          item.payload || item.steps?.[0]?.command || item.objective || "";
+        return (
+          <List.Item
+            key={item.id}
+            title={item.title}
+            subtitle={primaryText.replace(/\n/g, " ")}
+            accessories={[
+              { tag: item.type },
+              item.use_count ? { text: `Used ${item.use_count}x` } : {},
+            ]}
+            actions={
+              <ActionPanel>
                 <Action.CopyToClipboard
-                  title="Copy Notes"
-                  content={item.notes}
-                  shortcut={{ modifiers: ["cmd"], key: "n" }}
+                  title={isProcess ? "Copy Step Command / Objective" : "Copy Payload to Clipboard"}
+                  content={primaryText}
+                  onCopy={() => touchItem(item.id, isProcess)}
                 />
-              )}
-            </ActionPanel>
-          }
-        />
-      ))}
+                {item.source_url && /^https?:\/\//i.test(item.source_url) && (
+                  <Action.OpenInBrowser
+                    title="Open Source Link"
+                    url={item.source_url}
+                    onOpen={() => touchItem(item.id, isProcess)}
+                  />
+                )}
+                {item.notes && (
+                  <Action.CopyToClipboard
+                    title="Copy Notes"
+                    content={item.notes}
+                    shortcut={{ modifiers: ["cmd"], key: "n" }}
+                  />
+                )}
+              </ActionPanel>
+            }
+          />
+        );
+      })}
     </List>
   );
 }

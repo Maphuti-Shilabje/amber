@@ -113,6 +113,10 @@ function showToastInTab(tabId, message, color = "#f5a623") {
   chrome.scripting.executeScript({
     target: { tabId: tabId },
     func: (msg, borderColor) => {
+      if (window.__amberToastTimers) {
+        clearTimeout(window.__amberToastTimers.fadeTimer);
+        clearTimeout(window.__amberToastTimers.removeTimer);
+      }
       let toast = document.getElementById("amber-inpage-toast");
       if (!toast) {
         toast = document.createElement("div");
@@ -139,16 +143,21 @@ function showToastInTab(tabId, message, color = "#f5a623") {
         `;
         document.body.appendChild(toast);
       }
+      toast.style.borderLeftColor = borderColor;
       toast.textContent = msg;
       requestAnimationFrame(() => {
         toast.style.opacity = "1";
         toast.style.transform = "translateY(0)";
       });
-      setTimeout(() => {
+      const fadeTimer = setTimeout(() => {
         toast.style.opacity = "0";
         toast.style.transform = "translateY(-10px)";
-        setTimeout(() => toast.remove(), 300);
+        const removeTimer = setTimeout(() => {
+          if (toast.parentNode) toast.remove();
+        }, 300);
+        window.__amberToastTimers = { fadeTimer: null, removeTimer };
       }, 2000);
+      window.__amberToastTimers = { fadeTimer, removeTimer: null };
     },
     args: [message, color]
   }).catch(() => {});
