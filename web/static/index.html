@@ -218,6 +218,8 @@
                         <span id="process-view-meta" class="reader-meta-item"></span>
                     </div>
                     <div class="reader-toolbar-right">
+                        <button type="button" id="btn-process-guided" class="btn-reader-action btn-reader-pill" title="Step-by-step guided run">Guided</button>
+                        <button type="button" id="btn-process-history" class="btn-reader-action" title="View version history">History</button>
                         <button type="button" id="btn-process-copy-md" class="btn-reader-action" title="Copy process as Markdown">Copy MD</button>
                         <button type="button" id="btn-process-edit" class="btn-reader-action" title="Edit process">Edit</button>
                         <button type="button" id="btn-process-view-close" class="btn-close" title="Close (Esc)">×</button>
@@ -232,11 +234,35 @@
                         <div id="process-view-pills" class="process-meta-pills"></div>
                     </header>
 
+                    <!-- Collapsible Revision History Panel -->
+                    <div id="process-view-history" class="process-history-panel hidden">
+                        <div class="process-history-header">
+                            <span class="process-section-heading">Revision History</span>
+                        </div>
+                        <div id="process-history-list" class="process-history-list"></div>
+                    </div>
+
+                    <!-- Checklist Progress Bar -->
+                    <div id="process-progress-wrap" class="process-progress-wrap hidden">
+                        <div class="process-progress-header">
+                            <span id="process-progress-label" class="process-progress-label">0 / 0 steps completed</span>
+                            <button type="button" id="btn-process-reset-progress" class="btn-toggle-extra">Reset</button>
+                        </div>
+                        <div class="process-progress-track">
+                            <div id="process-progress-fill" class="process-progress-fill" style="width: 0%;"></div>
+                        </div>
+                    </div>
+
                     <div id="process-view-prereqs" class="process-callout process-prereqs hidden"></div>
                     <div id="process-view-warnings" class="process-callout process-warnings hidden"></div>
 
                     <div id="process-view-steps" class="process-steps-view">
                         <!-- Ordered step cards injected via JS -->
+                    </div>
+
+                    <!-- Focused Single-Step Guided Stage -->
+                    <div id="process-guided-stage" class="process-guided-stage hidden">
+                        <!-- Single active step injected via JS -->
                     </div>
 
                     <div id="process-view-sources" class="process-sources-section hidden">

@@ -21,15 +21,18 @@ Like resin that preserves biological organisms intact across millennia, Amber fr
 
 ## Key Features
 
-* **Hybrid Search Engine:** Fuses lexical full-text search (SQLite FTS5 BM25) and dense ONNX semantic vector embeddings (`BAAI/bge-small-en-v1.5` via FastEmbed) using Reciprocal Rank Fusion (RRF).
-* **Direct Answer Hero Card:** Automatically elevates top matching commands or bookmarks into a high-visibility spotlight card with instant single-keystroke action (`↵`).
+* **Hybrid Search Engine:** Fuses lexical full-text search (SQLite FTS5 BM25) and dense ONNX semantic vector embeddings (`BAAI/bge-small-en-v1.5` via FastEmbed) using Reciprocal Rank Fusion (RRF) across knowledge items, structured processes, and document chunks.
+* **Structured Processes & Guided Run Mode:** Store reusable multi-step runbooks with ordered commands, expected results, validation checks, warnings, linked original sources, checklist progress tracking, and non-destructive revision history (`v1`, `v2`, restore).
+* **Zero-Dependency Local STDIO MCP (`amber-mcp`):** Connect Claude Code, Codex, and compatible AI clients directly to Amber over local STDIO with 7 tools (`save_knowledge`, `create_process`, `append_to_process`, `search_knowledge`, `get_process`, `list_processes`, `import_document`) and zero permanent MCP daemon.
+* **Document Ingestion & Chunked Indexing:** Import local Markdown, TXT, and PDF files (`amber doc import` or Web Omnibox file upload) with heading/page-aware chunking and one-click promotion from Reader View into structured Processes.
+* **Direct Answer Hero Card:** Automatically elevates top matching commands, documents, or processes into a high-visibility spotlight card with instant single-keystroke action (`↵`).
 * **Zero-Admin Smart Ingest:** Single-field paste box with live type detection (CLI commands, URLs, code snippets, quotes) and auto-derived titles—zero taxonomy friction.
-* **Offline Cached Reader View:** Distraction-free article reader for scraped web bookmarks with reading time estimates, formatted code blocks, and on-demand scraping.
+* **Offline Cached Reader View:** Distraction-free article and document reader with reading time estimates, formatted code blocks, on-demand scraping, and **Promote to Process**.
 * **Embedded Syntax Highlighting:** Zero-dependency syntax highlighter for Bash, Python, JavaScript, SQL, YAML, and JSON styled in Amber's signature dark obsidian/amber palette.
 * **Dual Presentation Adapters:**
-  * **Unified CLI (`amber`):** Fast terminal lookups, instant clipboard piping (`amber -c`), interactive `fzf` split-pane live search (`amber -i`), and vault export/import (`amber export` / `amber import`).
-  * **Web Omnibox (`http://127.0.0.1:7474`):** Spotlight-style keyboard navigation (`/`, `i`, `r`, `ArrowUp`/`ArrowDown`, `Enter`), hero answers, reader mode, and public search fallbacks.
-* **Ambient Web Capture:** Manifest V3 browser extension with universal hotkey (`Alt+S`), text selection extraction, and in-page toast feedback.
+  * **Unified CLI (`amber`):** Fast terminal lookups, clipboard piping (`amber -c`), interactive `fzf` search (`amber -i`), process management (`amber process`), document import (`amber doc`), and v1/v2 vault export/import.
+  * **Web Omnibox (`http://127.0.0.1:7474`):** Spotlight-style keyboard navigation (`/`, `i`, `p`, `r`, `ArrowUp`/`ArrowDown`, `Enter`), hero answers, guided process runner, reader mode, and public search fallbacks.
+* **Ambient Web & AI Chat Capture (v0.2.0):** Manifest V3 browser extension styled in Amber's obsidian/amber palette with `Alt+S` universal capture and full AI chat thread capture on ChatGPT, Claude, and Gemini.
 * **Automatic Content Cleaning:** Background extraction via `trafilatura` strips cookie banners, navigation clutter, and ads from saved URLs to index pure content.
 * **Configurable & Tuneable:** Full control over vector similarity floors, BM25 field weights, usage frequency boosts, and RRF smoothing constants.
 
@@ -39,11 +42,15 @@ Like resin that preserves biological organisms intact across millennia, Amber fr
 
 ```text
 amber/
-├── backend/          FastAPI daemon, SQLite FTS5 database, vector search, and scraper
-├── cli/              Unified terminal binary (amber) and interactive fzf helper
+├── backend/
+│   ├── core/         Transport-agnostic knowledge, process, document & retrieval services
+│   ├── mcp/          Zero-dependency local STDIO MCP server (amber-mcp)
+│   └── ...           FastAPI daemon, SQLite FTS5/WAL database, hybrid search, and scraper
+├── cli/              Unified terminal binary (amber), amber-mcp wrapper, and fzf helper
 ├── web/              Static Omnibox web application (HTML, CSS, JS, icons)
-├── extension/        Manifest V3 browser extension for Chrome, Brave, Edge, Firefox
-├── tests/            Pytest backend integration test suite
+├── extension/        Manifest V3 browser extension (v0.2.0) for Firefox and Chromium
+├── scripts/          Release helpers (extension packaging)
+├── tests/            Pytest backend, process, document, CLI, and MCP test suites
 ├── .env.example      Configuration template with all available parameter dials
 ├── CONFIGURATION.md  Complete hyperparameter guide, BM25 weights, and tuning recipes
 ├── amber.service     systemd user service unit definition
@@ -128,9 +135,41 @@ amber delete <id> -y
 amber export -o my-vault-backup.json
 amber export > backup.json
 
-# Import vault items from JSON
+# Import vault items and processes from JSON (supports v1 and v2 backups)
 amber import my-vault-backup.json
+
+# Manage structured processes (zero daemon required)
+amber process list
+amber process get <id>
+amber process create -t "Check Open Ports" -o "List listening sockets" -s "Inspect listeners::sudo ss -tulpn"
+amber process history <id>
+amber process restore <id> 1
+
+# Import and inspect chunked technical documents (.md, .txt, .pdf)
+amber doc import ./linux-handbook.md -t "Linux Handbook" -g "linux,ops"
+amber doc chunks <item_id>
+
+# Backfill missing vector embeddings for items, documents, and processes
+amber reindex
 ```
+
+---
+
+## Local STDIO MCP Server (`amber-mcp`)
+
+Connect Claude Code, OpenAI Codex, Antigravity, or any MCP-compatible client directly to your local Amber vault over STDIO without running a permanent MCP daemon:
+
+```json
+{
+  "mcpServers": {
+    "amber": {
+      "command": "/home/maphuti/Documents/projects/amber/cli/amber-mcp"
+    }
+  }
+}
+```
+
+Exposed tools: `save_knowledge`, `create_process`, `append_to_process`, `search_knowledge`, `get_process`, `list_processes`, and `import_document`.
 
 ---
 
@@ -140,22 +179,27 @@ Open **`http://127.0.0.1:7474`** in your browser.
 
 * **Keyboard Navigation:**
   * Press **`/`** to focus search input.
-  * Press **`i`** to open Smart Quick Ingest from anywhere.
+  * Press **`i`** to open Smart Quick Ingest (and local document file import) from anywhere.
+  * Press **`p`** to create a new structured **Process**.
   * Use **`ArrowUp`** / **`ArrowDown`** to navigate search cards.
-  * Press **`Enter`** to trigger the primary action (copy command or visit link).
+  * Press **`Enter`** to trigger the primary action (copy command, visit link, open document, or open Process).
   * Press **`Shift+Enter`** on any item to open its source URL in a new tab.
-  * Press **`r`** to open the distraction-free **Offline Reader View** for the selected item.
+  * Press **`r`** to open the distraction-free **Offline Reader View** (or Process View) for the selected item.
   * Press **`Esc`** to dismiss modals, reader view, or clear active search.
+* **Structured Processes, Guided Run & Revision History:**
+  * Click **Guided** inside any Process View to step through instructions one at a time (`←`/`→` to navigate, `c` to copy the current step command) with `localStorage` checklist progress tracking.
+  * Click **History** to inspect saved revisions and non-destructively restore any previous version.
+  * Click linked original sources at the bottom of a Process to open them directly in the Offline Reader View.
 * **Direct Answer Hero Card:**
   * Your highest-scoring result is automatically highlighted with an elevated Amber ambient glow, complete with an instant `↵` keycap for rapid execution.
-* **Smart Single-Input Quick Ingest:**
-  * Press **`i`** and paste any URL, shell command, code block, or quote.
+* **Smart Single-Input Quick Ingest & Document Upload:**
+  * Press **`i`** and paste any URL, shell command, code block, or quote—or click **Import File (.md/.txt/.pdf)** to ingest a local document into chunked search.
   * Amber automatically detects the type and generates an editable title in real time.
   * Press **`Enter`** (single line) or **`Ctrl+Enter`** (multiline) to save instantly without touching your mouse.
 * **Offline Cached Reader View:**
-  * Read full saved articles, docs, and notes locally even when disconnected or when websites go down.
-  * Calculates reading time estimates (`~X min read · N words`), renders formatted code blocks, and allows on-demand background scraping.
-* **Filter Chips:** Switch between All, Commands, Bookmarks, Highlights, AI Chats, and Notes.
+  * Read full saved articles, imported documents, and AI chat threads locally even when disconnected.
+  * Calculates reading time estimates (`~X min read · N words`), renders formatted code blocks, allows on-demand scraping, and includes **Promote to Process** to turn any source into a linked runbook.
+* **Filter Chips:** Switch between All, Processes, Documents, Commands, Bookmarks, Highlights, AI Chats, and Notes.
 * **Browser Address Bar Search:**
   1. Open Browser Settings -> Search Engines -> Manage Search Engines.
   2. Add a new search engine:
@@ -178,10 +222,17 @@ Ambient capture extension with universal hotkey (`Alt+S`) for Firefox and Chromi
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select the `extension/` directory in this repository.
 
-### Universal Hotkey & Usage:
+### Universal Hotkey & Usage (v0.2.0):
 * **Highlight text on any webpage** $\rightarrow$ press **`Alt+S`** to preserve the exact quote.
-* **Click anywhere on the page** $\rightarrow$ press **`Alt+S`** to preserve the page bookmark and trigger background scraping.
+* **On ChatGPT, Claude, or Gemini** $\rightarrow$ press **`Alt+S`**, use the right-click menu (**Preserve AI chat thread in Amber**), or click **Capture Full AI Chat Thread** in the popup to save the full formatted transcript into Amber.
+* **Click anywhere on a webpage** $\rightarrow$ press **`Alt+S`** to preserve the page bookmark and trigger background scraping.
 * Click the **Amber gemstone icon** in your toolbar to open the quick capture popup.
+
+### Packaging for Release:
+```bash
+./scripts/package-extension.sh
+```
+Generates a clean `amber-extension-v<version>.zip` archive (excluding `promo/` and dotfiles) ready for Firefox AMO or Chrome Web Store submission.
 
 ---
 
@@ -217,7 +268,7 @@ See **[CONFIGURATION.md](CONFIGURATION.md)** for detailed documentation and tuni
 
 Run the automated test suite:
 ```bash
-.venv/bin/python -m pytest tests/test_backend.py -v
+.venv/bin/python -m pytest -v
 ```
 
 ---

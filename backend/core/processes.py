@@ -73,6 +73,56 @@ def _serialize_process_row(row: Any) -> Dict[str, Any]:
     return data
 
 
+def _build_revision_snapshot(cursor: Any, process_id: str) -> Optional[Dict[str, Any]]:
+    cursor.execute("SELECT * FROM processes WHERE id = ?;", (process_id,))
+    proc_row = cursor.fetchone()
+    if not proc_row:
+        return None
+    proc = _serialize_process_row(proc_row)
+    cursor.execute(
+        "SELECT title, instruction, command, expected_result, warning, validation, recovery "
+        "FROM process_steps WHERE process_id = ? ORDER BY step_order ASC;",
+        (process_id,),
+    )
+    steps = [dict(s) for s in cursor.fetchall()]
+    return {
+        "title": proc["title"],
+        "objective": proc["objective"],
+        "description": proc.get("description"),
+        "prerequisites": proc.get("prerequisites") or [],
+        "environment": proc.get("environment"),
+        "warnings": proc.get("warnings") or [],
+        "tags": proc.get("tags"),
+        "category": proc.get("category"),
+        "steps": steps,
+    }
+
+
+def _record_revision(
+    cursor: Any,
+    process_id: str,
+    version: int,
+    snapshot: Dict[str, Any],
+    change_note: Optional[str],
+    created_at: int,
+) -> None:
+    cursor.execute(
+        """
+        INSERT OR IGNORE INTO process_revisions (
+            id, process_id, version, snapshot_json, change_note, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?);
+        """,
+        (
+            str(uuid.uuid4()),
+            process_id,
+            version,
+            json.dumps(snapshot),
+            change_note,
+            created_at,
+        ),
+    )
+
+
 def create_process(
     title: str,
     objective: str,
@@ -192,6 +242,10 @@ def create_process(
                 (pid, src.item_id, src.relationship, src.excerpt, now),
             )
 
+        snapshot = _build_revision_snapshot(cursor, pid)
+        if snapshot:
+            _record_revision(cursor, pid, ver, snapshot, "Initial version", c_at)
+
         refresh_process_fts(conn, pid)
 
     return get_process(pid, include_sources=True)
@@ -213,6 +267,7 @@ def append_to_process(
         append_warnings=True,
         source_item_ids=source_item_ids,
         sources=sources,
+        change_note="Appended steps or metadata",
     )
 
 
@@ -231,6 +286,7 @@ def update_process(
     replace_steps: bool = False,
     source_item_ids: Optional[List[str]] = None,
     sources: Optional[List[ProcessSourceInput]] = None,
+    change_note: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Updates process metadata, replaces or appends steps, and links additional sources."""
     now = int(time.time() * 1000)
@@ -244,6 +300,19 @@ def update_process(
             return None
 
         _validate_source_ids(cursor, normalized_sources)
+
+        # Backfill pre-update revision if not yet recorded (protects pre-Phase-5 processes)
+        existing_ver = existing["version"] or 1
+        pre_snapshot = _build_revision_snapshot(cursor, process_id)
+        if pre_snapshot:
+            _record_revision(
+                cursor,
+                process_id,
+                existing_ver,
+                pre_snapshot,
+                "Previous version",
+                existing["updated_at"] or existing["created_at"] or now,
+            )
 
         new_title = title.strip() if title and title.strip() else existing["title"]
         new_objective = objective.strip() if objective and objective.strip() else existing["objective"]
@@ -341,9 +410,110 @@ def update_process(
                 (process_id, src.item_id, src.relationship, src.excerpt, now),
             )
 
+        post_snapshot = _build_revision_snapshot(cursor, process_id)
+        if post_snapshot:
+            _record_revision(
+                cursor,
+                process_id,
+                new_version,
+                post_snapshot,
+                change_note or "Updated process",
+                now,
+            )
+
         refresh_process_fts(conn, process_id)
 
     return get_process(process_id, include_sources=True)
+
+
+def list_process_revisions(process_id: str) -> List[Dict[str, Any]]:
+    """Lists saved revision snapshots for a process ordered newest-first."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM process_revisions WHERE process_id = ? ORDER BY version DESC;",
+            (process_id,),
+        )
+        rows = cursor.fetchall()
+
+        # Synthesize & backfill initial revision for pre-Phase-5 processes with no rows yet
+        if not rows:
+            cursor.execute("SELECT version, updated_at, created_at FROM processes WHERE id = ?;", (process_id,))
+            proc_meta = cursor.fetchone()
+            if not proc_meta:
+                return []
+            snap = _build_revision_snapshot(cursor, process_id)
+            if snap:
+                ver = proc_meta["version"] or 1
+                ts = proc_meta["updated_at"] or proc_meta["created_at"] or int(time.time() * 1000)
+                _record_revision(cursor, process_id, ver, snap, "Initial version", ts)
+                cursor.execute(
+                    "SELECT * FROM process_revisions WHERE process_id = ? ORDER BY version DESC;",
+                    (process_id,),
+                )
+                rows = cursor.fetchall()
+
+        revisions: List[Dict[str, Any]] = []
+        for r in rows:
+            snap = json.loads(r["snapshot_json"])
+            revisions.append(
+                {
+                    "id": r["id"],
+                    "process_id": r["process_id"],
+                    "version": r["version"],
+                    "change_note": r["change_note"],
+                    "created_at": r["created_at"],
+                    "step_count": len(snap.get("steps", [])),
+                    "snapshot": snap,
+                }
+            )
+        return revisions
+
+
+def get_process_revision(process_id: str, version: int) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM process_revisions WHERE process_id = ? AND version = ?;",
+            (process_id, version),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        snap = json.loads(row["snapshot_json"])
+        return {
+            "id": row["id"],
+            "process_id": row["process_id"],
+            "version": row["version"],
+            "change_note": row["change_note"],
+            "created_at": row["created_at"],
+            "step_count": len(snap.get("steps", [])),
+            "snapshot": snap,
+        }
+
+
+def restore_process_revision(process_id: str, version: int) -> Optional[Dict[str, Any]]:
+    """Restores a prior revision snapshot as a new version (non-destructive history)."""
+    rev = get_process_revision(process_id, version)
+    if not rev:
+        return None
+    snap = rev["snapshot"]
+    steps = [ProcessStepInput(**s) for s in snap.get("steps", [])]
+    return update_process(
+        process_id=process_id,
+        title=snap["title"],
+        objective=snap["objective"],
+        description=snap.get("description"),
+        prerequisites=snap.get("prerequisites") or [],
+        environment=snap.get("environment"),
+        warnings=snap.get("warnings") or [],
+        append_warnings=False,
+        tags=snap.get("tags"),
+        category=snap.get("category"),
+        steps=steps,
+        replace_steps=True,
+        change_note=f"Restored from v{version}",
+    )
 
 
 def link_process_source(

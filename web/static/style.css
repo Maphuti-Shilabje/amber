@@ -1667,4 +1667,228 @@ input:focus, select:focus, textarea:focus {
     padding: 1px 6px;
 }
 
+/* -----------------------------------------------------------------------------
+   V2 Phase 5: Guided Process Mode, Checklist Progress & Revision History
+   ----------------------------------------------------------------------------- */
+.btn-process-guided-active {
+    background: var(--accent) !important;
+    color: #0a0a0b !important;
+    border-color: var(--accent) !important;
+    font-weight: 700 !important;
+}
+
+.process-progress-wrap {
+    margin-bottom: 18px;
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: var(--radius-md);
+}
+
+.process-progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.process-progress-label {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.process-progress-label.all-done {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.process-progress-track {
+    width: 100%;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.process-progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width 0.2s ease;
+}
+
+.process-step-num-btn {
+    border: none;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.process-step-num-btn:hover {
+    transform: scale(1.08);
+}
+
+.process-step-card.completed {
+    opacity: 0.62;
+    border-color: rgba(143, 191, 159, 0.28);
+}
+
+.process-step-card.completed .process-step-num {
+    background: #8fbf9f;
+    color: #0a0a0b;
+}
+
+.process-step-card.completed .process-step-title {
+    text-decoration: line-through;
+    color: var(--text-secondary);
+}
+
+.process-guided-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 8px;
+}
+
+.process-guided-card {
+    background: rgba(245, 166, 35, 0.04);
+    border: 1px solid rgba(245, 166, 35, 0.35);
+    border-radius: var(--radius-lg);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.process-guided-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+}
+
+.process-guided-hints {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-dim);
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.process-guided-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-top: 6px;
+}
+
+.process-guided-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.process-guided-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.process-guided-dot:hover {
+    border-color: var(--border-hover);
+    color: #ffffff;
+}
+
+.process-guided-dot.done {
+    background: rgba(143, 191, 159, 0.2);
+    border-color: rgba(143, 191, 159, 0.5);
+    color: #a7f3d0;
+}
+
+.process-guided-dot.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0a0a0b;
+    font-weight: 700;
+}
+
+.process-history-panel {
+    margin-bottom: 18px;
+    padding: 12px 14px;
+    background: rgba(11, 12, 16, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: var(--radius-md);
+}
+
+.process-history-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.process-history-header .process-section-heading {
+    margin-bottom: 0;
+}
+
+.process-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.process-history-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: var(--radius-sm);
+}
+
+.process-history-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.process-history-ver {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.process-history-ver .current-tag {
+    color: var(--accent);
+    font-size: 10.5px;
+    margin-left: 6px;
+}
+
+.process-history-note {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
 

@@ -652,6 +652,50 @@ def handle_process_delete(args):
         sys.exit(1)
 
 
+def handle_process_history(args):
+    from backend.db import init_db
+    from backend.core.processes import get_process, list_process_revisions
+
+    init_db()
+    proc = get_process(args.id, include_sources=False)
+    if not proc:
+        print(f"Error: Process '{args.id}' not found.", file=sys.stderr)
+        sys.exit(1)
+
+    revs = list_process_revisions(args.id)
+    BOLD = "\033[1m"
+    CYAN = "\033[36m"
+    DIM = "\033[2m"
+    RESET = "\033[0m"
+
+    print(f"{BOLD}{CYAN}{proc['title']}{RESET} {DIM}(current: v{proc.get('version', 1)} | {len(revs)} revisions){RESET}\n")
+    for rev in revs:
+        ts_ms = rev.get("created_at") or 0
+        dt_str = datetime.fromtimestamp(ts_ms / 1000.0).strftime("%Y-%m-%d %H:%M") if ts_ms else "unknown"
+        cur_tag = " [current]" if rev["version"] == proc.get("version") else ""
+        note = rev.get("change_note") or "Revision"
+        print(f"  {BOLD}v{rev['version']}{cur_tag}{RESET} {DIM}({dt_str} · {rev['step_count']} steps){RESET} — {note}")
+    print()
+
+
+def handle_process_restore(args):
+    from backend.db import init_db
+    from backend.core.processes import get_process, restore_process_revision
+
+    init_db()
+    proc = get_process(args.id, include_sources=False)
+    if not proc:
+        print(f"Error: Process '{args.id}' not found.", file=sys.stderr)
+        sys.exit(1)
+
+    restored = restore_process_revision(args.id, args.version)
+    if not restored:
+        print(f"Error: Revision v{args.version} not found for process '{args.id}'.", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"[OK] Restored process '{restored['title']}' from v{args.version} -> now v{restored['version']}")
+
+
 def handle_doc_import(args):
     from backend.db import init_db
     from backend.core.documents import ingest_document
@@ -891,6 +935,13 @@ def main():
         p_del.add_argument("id", help="Process ID")
         p_del.add_argument("-y", "--yes", "--force", action="store_true", help="Skip confirmation prompt")
 
+        p_hist = sub.add_parser("history", help="Show revision history for a process")
+        p_hist.add_argument("id", help="Process ID")
+
+        p_rest = sub.add_parser("restore", help="Restore a process to a prior revision as a new version")
+        p_rest.add_argument("id", help="Process ID")
+        p_rest.add_argument("version", type=int, help="Revision version number to restore")
+
         args = proc_parser.parse_args(sys.argv[2:])
         if args.action in ("list", "ls", None):
             if args.action is None:
@@ -904,6 +955,10 @@ def main():
             handle_process_create(args)
         elif args.action in ("delete", "rm"):
             handle_process_delete(args)
+        elif args.action == "history":
+            handle_process_history(args)
+        elif args.action == "restore":
+            handle_process_restore(args)
         return
 
     epilog_text = """
@@ -912,8 +967,9 @@ subcommands:
   list, ls              List preserved items (with filtering and pagination)
   get, info             Display full item details by ID (-c to copy payload)
   delete, rm            Delete an item by ID
-  process, proc         Manage structured technical processes (list/get/create/delete)
-  reindex               Backfill missing vector embeddings for items and processes
+  process, proc         Manage structured processes (list/get/create/delete/history/restore)
+  doc, document         Import and inspect documents (import/chunks)
+  reindex               Backfill missing vector embeddings for items, docs, and processes
   export                Export vault records to JSON (stdout or -o file)
   import                Import records from JSON file (or stdin)
   mcp                   Run the local STDIO MCP server (same as amber-mcp)

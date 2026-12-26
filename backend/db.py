@@ -218,6 +218,24 @@ def init_db():
 
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_item ON knowledge_chunks(item_id, chunk_index ASC);")
 
+        # 10. V2 Phase 5: Process Revision History
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS process_revisions (
+            id TEXT PRIMARY KEY,
+            process_id TEXT NOT NULL REFERENCES processes(id) ON DELETE CASCADE,
+            version INTEGER NOT NULL,
+            snapshot_json TEXT NOT NULL,
+            change_note TEXT,
+            created_at INTEGER NOT NULL,
+            UNIQUE(process_id, version)
+        );
+        """)
+
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_process_revisions_lookup "
+            "ON process_revisions(process_id, version DESC);"
+        )
+
 
 def upsert_item(
     item_id: str,

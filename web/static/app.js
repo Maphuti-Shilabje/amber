@@ -59,6 +59,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnOpenProcess = document.getElementById("btn-open-process");
     const modalProcessView = document.getElementById("modal-process-view");
     const btnProcessViewClose = document.getElementById("btn-process-view-close");
+    const btnProcessGuided = document.getElementById("btn-process-guided");
+    const btnProcessHistory = document.getElementById("btn-process-history");
     const btnProcessCopyMd = document.getElementById("btn-process-copy-md");
     const btnProcessEdit = document.getElementById("btn-process-edit");
     const processViewMeta = document.getElementById("process-view-meta");
@@ -66,9 +68,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const processViewObjective = document.getElementById("process-view-objective");
     const processViewDescription = document.getElementById("process-view-description");
     const processViewPills = document.getElementById("process-view-pills");
+    const processViewHistory = document.getElementById("process-view-history");
+    const processHistoryList = document.getElementById("process-history-list");
+    const processProgressWrap = document.getElementById("process-progress-wrap");
+    const processProgressLabel = document.getElementById("process-progress-label");
+    const processProgressFill = document.getElementById("process-progress-fill");
+    const btnProcessResetProgress = document.getElementById("btn-process-reset-progress");
     const processViewPrereqs = document.getElementById("process-view-prereqs");
     const processViewWarnings = document.getElementById("process-view-warnings");
     const processViewSteps = document.getElementById("process-view-steps");
+    const processGuidedStage = document.getElementById("process-guided-stage");
     const processViewSources = document.getElementById("process-view-sources");
     const processViewSourcesList = document.getElementById("process-view-sources-list");
 
@@ -94,6 +103,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const procWarnings = document.getElementById("proc-warnings");
 
     let currentViewedProcess = null;
+    let guidedMode = false;
+    let guidedStepIndex = 0;
+    const GUIDED_STORAGE_KEY = "amber_guided_progress_v1";
 
     function isAnyModalOpen() {
         return (
@@ -301,6 +313,36 @@ document.addEventListener("DOMContentLoaded", () => {
                 currentQuery = "";
                 btnClearSearch.classList.add("hidden");
                 loadRecentItems();
+            }
+        }
+
+        // Guided Process View keyboard navigation
+        if (
+            modalProcessView &&
+            !modalProcessView.classList.contains("hidden") &&
+            (!modalReader || modalReader.classList.contains("hidden")) &&
+            (!modalProcessForm || modalProcessForm.classList.contains("hidden")) &&
+            guidedMode &&
+            currentViewedProcess &&
+            !inField
+        ) {
+            const steps = currentViewedProcess.steps || [];
+            if (e.key === "ArrowRight" && steps.length > 0) {
+                e.preventDefault();
+                guidedStepIndex = Math.min(guidedStepIndex + 1, steps.length - 1);
+                renderProcessBody();
+                return;
+            }
+            if (e.key === "ArrowLeft" && steps.length > 0) {
+                e.preventDefault();
+                guidedStepIndex = Math.max(guidedStepIndex - 1, 0);
+                renderProcessBody();
+                return;
+            }
+            if ((e.key === "c" || e.key === "C") && steps[guidedStepIndex] && steps[guidedStepIndex].command) {
+                e.preventDefault();
+                copyToClipboard(steps[guidedStepIndex].command.trim(), null);
+                return;
             }
         }
 
@@ -1281,6 +1323,310 @@ document.addEventListener("DOMContentLoaded", () => {
         return lines.join("\n");
     }
 
+    function _readAllGuidedProgress() {
+        try {
+            const raw = localStorage.getItem(GUIDED_STORAGE_KEY);
+            return raw ? JSON.parse(raw) : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function loadProcessProgress(proc) {
+        if (!proc) return new Set();
+        const all = _readAllGuidedProgress();
+        const entry = all[proc.id];
+        if (!entry || entry.version !== (proc.version || 1)) {
+            return new Set();
+        }
+        return new Set(Array.isArray(entry.completed) ? entry.completed : []);
+    }
+
+    function saveProcessProgress(proc, completedSet) {
+        if (!proc) return;
+        try {
+            const all = _readAllGuidedProgress();
+            all[proc.id] = {
+                version: proc.version || 1,
+                completed: Array.from(completedSet)
+            };
+            localStorage.setItem(GUIDED_STORAGE_KEY, JSON.stringify(all));
+        } catch (_) {}
+    }
+
+    function toggleStepDone(proc, stepOrder) {
+        const done = loadProcessProgress(proc);
+        if (done.has(stepOrder)) {
+            done.delete(stepOrder);
+        } else {
+            done.add(stepOrder);
+        }
+        saveProcessProgress(proc, done);
+        renderProcessBody();
+    }
+
+    function resetProcessProgress(proc) {
+        if (!proc) return;
+        saveProcessProgress(proc, new Set());
+        guidedStepIndex = 0;
+        renderProcessBody();
+        showToast("Checklist progress reset");
+    }
+
+    function renderProcessBody() {
+        const proc = currentViewedProcess;
+        if (!proc) return;
+        const steps = proc.steps || [];
+        const completed = loadProcessProgress(proc);
+
+        // Progress bar
+        if (processProgressWrap && steps.length > 0) {
+            const doneCount = steps.filter(s => completed.has(s.step_order)).length;
+            const pct = Math.round((doneCount / steps.length) * 100);
+            processProgressWrap.classList.remove("hidden");
+            processProgressFill.style.width = `${pct}%`;
+            if (doneCount === steps.length) {
+                processProgressLabel.textContent = `All ${steps.length} steps completed`;
+                processProgressLabel.classList.add("all-done");
+            } else {
+                processProgressLabel.textContent = `${doneCount} / ${steps.length} steps completed`;
+                processProgressLabel.classList.remove("all-done");
+            }
+        } else if (processProgressWrap) {
+            processProgressWrap.classList.add("hidden");
+        }
+
+        // Toggle Guided button active styling
+        if (btnProcessGuided) {
+            btnProcessGuided.classList.toggle("btn-process-guided-active", guidedMode);
+            btnProcessGuided.textContent = guidedMode ? "All Steps" : "Guided";
+        }
+
+        if (guidedMode && steps.length > 0) {
+            guidedStepIndex = Math.max(0, Math.min(guidedStepIndex, steps.length - 1));
+            processViewSteps.classList.add("hidden");
+            processGuidedStage.classList.remove("hidden");
+
+            const step = steps[guidedStepIndex];
+            const isDone = completed.has(step.step_order);
+            const isLast = guidedStepIndex === steps.length - 1;
+
+            let cmdBlock = "";
+            if (step.command) {
+                const highlighted = window.AmberHighlighter
+                    ? window.AmberHighlighter.highlight(step.command.trim(), { type: "command" })
+                    : escapeHtml(step.command.trim());
+                cmdBlock = `
+                    <div class="process-step-cmd-wrap">
+                        <div class="payload-box">${highlighted}</div>
+                        <button type="button" class="btn-step-copy">Copy</button>
+                    </div>
+                `;
+            }
+
+            const metaLines = [];
+            if (step.expected_result) metaLines.push(`<div><strong>Expected:</strong> ${escapeHtml(step.expected_result)}</div>`);
+            if (step.validation) metaLines.push(`<div><strong>Validate:</strong> ${escapeHtml(step.validation)}</div>`);
+            if (step.warning) metaLines.push(`<div class="process-step-meta-warn"><strong>Warning:</strong> ${escapeHtml(step.warning)}</div>`);
+            if (step.recovery) metaLines.push(`<div><strong>Recovery:</strong> ${escapeHtml(step.recovery)}</div>`);
+
+            const dotsHtml = steps.map((s, idx) => {
+                const cls = [
+                    "process-guided-dot",
+                    idx === guidedStepIndex ? "active" : "",
+                    completed.has(s.step_order) ? "done" : ""
+                ].filter(Boolean).join(" ");
+                return `<button type="button" class="${cls}" data-step-idx="${idx}" title="Jump to step ${s.step_order}">${completed.has(s.step_order) ? "✓" : s.step_order}</button>`;
+            }).join("");
+
+            processGuidedStage.innerHTML = `
+                <div class="process-guided-card">
+                    <div class="process-guided-kicker">
+                        <span>Step ${step.step_order} of ${steps.length}${isDone ? " · Completed" : ""}</span>
+                        <span class="process-guided-hints">← / → navigate${step.command ? " · c copy" : ""}</span>
+                    </div>
+                    <div class="process-step-header">
+                        <button type="button" class="process-step-num process-step-num-btn" title="Toggle step completed">${isDone ? "✓" : step.step_order}</button>
+                        <span class="process-step-title">${escapeHtml(step.title || `Step ${step.step_order}`)}</span>
+                    </div>
+                    <div class="process-step-instruction">${escapeHtml(step.instruction)}</div>
+                    ${cmdBlock}
+                    ${metaLines.length ? `<div class="process-step-meta">${metaLines.join("")}</div>` : ""}
+                </div>
+                <div class="process-guided-nav">
+                    <button type="button" id="btn-guided-prev" class="btn btn-secondary" ${guidedStepIndex === 0 ? "disabled" : ""}>← Previous</button>
+                    <div class="process-guided-dots">${dotsHtml}</div>
+                    <button type="button" id="btn-guided-next" class="btn btn-primary">${isLast ? "Complete Run ✓" : "Mark Done & Next →"}</button>
+                </div>
+            `;
+
+            const copyBtn = processGuidedStage.querySelector(".btn-step-copy");
+            if (copyBtn && step.command) {
+                copyBtn.addEventListener("click", () => copyToClipboard(step.command.trim(), null));
+            }
+            const toggleBtn = processGuidedStage.querySelector(".process-step-num-btn");
+            if (toggleBtn) {
+                toggleBtn.addEventListener("click", () => toggleStepDone(proc, step.step_order));
+            }
+            const prevBtn = processGuidedStage.querySelector("#btn-guided-prev");
+            if (prevBtn) {
+                prevBtn.addEventListener("click", () => {
+                    guidedStepIndex = Math.max(0, guidedStepIndex - 1);
+                    renderProcessBody();
+                });
+            }
+            const nextBtn = processGuidedStage.querySelector("#btn-guided-next");
+            if (nextBtn) {
+                nextBtn.addEventListener("click", () => {
+                    const updated = loadProcessProgress(proc);
+                    updated.add(step.step_order);
+                    saveProcessProgress(proc, updated);
+                    if (!isLast) {
+                        guidedStepIndex += 1;
+                    } else {
+                        showToast(`Completed all steps for '${proc.title}'`);
+                    }
+                    renderProcessBody();
+                });
+            }
+            processGuidedStage.querySelectorAll(".process-guided-dot").forEach((dot) => {
+                dot.addEventListener("click", () => {
+                    guidedStepIndex = parseInt(dot.dataset.stepIdx, 10) || 0;
+                    renderProcessBody();
+                });
+            });
+            return;
+        }
+
+        // Standard All Steps mode with interactive checklist circles
+        processGuidedStage.classList.add("hidden");
+        processViewSteps.classList.remove("hidden");
+        processViewSteps.innerHTML = "";
+
+        steps.forEach((step) => {
+            const isDone = completed.has(step.step_order);
+            const card = document.createElement("div");
+            card.className = `process-step-card${isDone ? " completed" : ""}`;
+
+            let cmdBlock = "";
+            if (step.command) {
+                const highlighted = window.AmberHighlighter
+                    ? window.AmberHighlighter.highlight(step.command.trim(), { type: "command" })
+                    : escapeHtml(step.command.trim());
+                cmdBlock = `
+                    <div class="process-step-cmd-wrap">
+                        <div class="payload-box">${highlighted}</div>
+                        <button type="button" class="btn-step-copy">Copy</button>
+                    </div>
+                `;
+            }
+
+            const metaLines = [];
+            if (step.expected_result) metaLines.push(`<div><strong>Expected:</strong> ${escapeHtml(step.expected_result)}</div>`);
+            if (step.validation) metaLines.push(`<div><strong>Validate:</strong> ${escapeHtml(step.validation)}</div>`);
+            if (step.warning) metaLines.push(`<div class="process-step-meta-warn"><strong>Warning:</strong> ${escapeHtml(step.warning)}</div>`);
+            if (step.recovery) metaLines.push(`<div><strong>Recovery:</strong> ${escapeHtml(step.recovery)}</div>`);
+
+            card.innerHTML = `
+                <div class="process-step-header">
+                    <button type="button" class="process-step-num process-step-num-btn" title="Mark step done">${isDone ? "✓" : step.step_order}</button>
+                    <span class="process-step-title">${escapeHtml(step.title || `Step ${step.step_order}`)}</span>
+                </div>
+                <div class="process-step-instruction">${escapeHtml(step.instruction)}</div>
+                ${cmdBlock}
+                ${metaLines.length ? `<div class="process-step-meta">${metaLines.join("")}</div>` : ""}
+            `;
+
+            const toggleBtn = card.querySelector(".process-step-num-btn");
+            if (toggleBtn) {
+                toggleBtn.addEventListener("click", () => toggleStepDone(proc, step.step_order));
+            }
+            const copyBtn = card.querySelector(".btn-step-copy");
+            if (copyBtn && step.command) {
+                copyBtn.addEventListener("click", () => {
+                    copyToClipboard(step.command.trim(), null);
+                });
+            }
+
+            processViewSteps.appendChild(card);
+        });
+    }
+
+    async function loadProcessHistoryPanel() {
+        if (!currentViewedProcess || !processHistoryList) return;
+        const proc = currentViewedProcess;
+        processHistoryList.innerHTML = `<div class="dim">Loading revisions...</div>`;
+        try {
+            const res = await fetch(`/api/processes/${proc.id}/revisions`);
+            if (!res.ok) {
+                processHistoryList.innerHTML = `<div class="dim">Could not load revision history.</div>`;
+                return;
+            }
+            const data = await res.json();
+            const revs = data.revisions || [];
+            if (revs.length === 0) {
+                processHistoryList.innerHTML = `<div class="dim">No revisions recorded yet.</div>`;
+                return;
+            }
+            processHistoryList.innerHTML = "";
+            revs.forEach((rev) => {
+                const isCurrent = rev.version === proc.version;
+                const dt = rev.created_at
+                    ? new Date(rev.created_at).toLocaleString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit"
+                      })
+                    : "";
+                const row = document.createElement("div");
+                row.className = "process-history-row";
+                row.innerHTML = `
+                    <div class="process-history-meta">
+                        <span class="process-history-ver">v${rev.version}${isCurrent ? `<span class="current-tag">current</span>` : ""}</span>
+                        <span class="process-history-note">${escapeHtml(rev.change_note || "Revision")} · ${rev.step_count} ${rev.step_count === 1 ? "step" : "steps"}${dt ? ` · ${dt}` : ""}</span>
+                    </div>
+                    ${isCurrent ? "" : `<button type="button" class="btn-reader-action btn-restore-rev">Restore</button>`}
+                `;
+                const restoreBtn = row.querySelector(".btn-restore-rev");
+                if (restoreBtn) {
+                    restoreBtn.addEventListener("click", async () => {
+                        restoreBtn.disabled = true;
+                        restoreBtn.textContent = "Restoring...";
+                        try {
+                            const r = await fetch(`/api/processes/${proc.id}/revisions/${rev.version}/restore`, {
+                                method: "POST"
+                            });
+                            if (r.ok) {
+                                const restored = await r.json();
+                                showToast(`Restored v${rev.version} as v${restored.version}`);
+                                if (processViewHistory) processViewHistory.classList.add("hidden");
+                                await openProcessView(proc.id);
+                                fetchStats();
+                                if (currentQuery.length > 0) {
+                                    performSearch(currentQuery, currentFilter);
+                                } else {
+                                    loadRecentItems();
+                                }
+                            } else {
+                                showToast("Failed to restore revision");
+                                restoreBtn.disabled = false;
+                                restoreBtn.textContent = "Restore";
+                            }
+                        } catch (_) {
+                            showToast("Connection error");
+                            restoreBtn.disabled = false;
+                            restoreBtn.textContent = "Restore";
+                        }
+                    });
+                }
+                processHistoryList.appendChild(row);
+            });
+        } catch (_) {
+            processHistoryList.innerHTML = `<div class="dim">Error loading history.</div>`;
+        }
+    }
+
     async function openProcessView(processId) {
         if (!modalProcessView) return;
         try {
@@ -1291,6 +1637,9 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             const proc = await res.json();
             currentViewedProcess = proc;
+            guidedMode = false;
+            guidedStepIndex = 0;
+            if (processViewHistory) processViewHistory.classList.add("hidden");
             lastFocusedBeforeModal = document.activeElement;
 
             const steps = proc.steps || [];
@@ -1338,50 +1687,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 processViewWarnings.classList.add("hidden");
             }
 
-            // Ordered step cards
-            processViewSteps.innerHTML = "";
-            steps.forEach((step) => {
-                const card = document.createElement("div");
-                card.className = "process-step-card";
-
-                let cmdBlock = "";
-                if (step.command) {
-                    const highlighted = window.AmberHighlighter
-                        ? window.AmberHighlighter.highlight(step.command.trim(), { type: "command" })
-                        : escapeHtml(step.command.trim());
-                    cmdBlock = `
-                        <div class="process-step-cmd-wrap">
-                            <div class="payload-box">${highlighted}</div>
-                            <button type="button" class="btn-step-copy">Copy</button>
-                        </div>
-                    `;
-                }
-
-                const metaLines = [];
-                if (step.expected_result) metaLines.push(`<div><strong>Expected:</strong> ${escapeHtml(step.expected_result)}</div>`);
-                if (step.validation) metaLines.push(`<div><strong>Validate:</strong> ${escapeHtml(step.validation)}</div>`);
-                if (step.warning) metaLines.push(`<div class="process-step-meta-warn"><strong>Warning:</strong> ${escapeHtml(step.warning)}</div>`);
-                if (step.recovery) metaLines.push(`<div><strong>Recovery:</strong> ${escapeHtml(step.recovery)}</div>`);
-
-                card.innerHTML = `
-                    <div class="process-step-header">
-                        <span class="process-step-num">${step.step_order}</span>
-                        <span class="process-step-title">${escapeHtml(step.title || `Step ${step.step_order}`)}</span>
-                    </div>
-                    <div class="process-step-instruction">${escapeHtml(step.instruction)}</div>
-                    ${cmdBlock}
-                    ${metaLines.length ? `<div class="process-step-meta">${metaLines.join("")}</div>` : ""}
-                `;
-
-                const copyBtn = card.querySelector(".btn-step-copy");
-                if (copyBtn && step.command) {
-                    copyBtn.addEventListener("click", () => {
-                        copyToClipboard(step.command.trim(), null);
-                    });
-                }
-
-                processViewSteps.appendChild(card);
-            });
+            // Render progress bar & step cards (or guided stage)
+            renderProcessBody();
 
             // Linked Original Sources -> click to open in Offline Reader View
             const sources = proc.sources || [];
@@ -1537,6 +1844,33 @@ document.addEventListener("DOMContentLoaded", () => {
     if (modalProcessView) {
         modalProcessView.addEventListener("click", (e) => {
             if (e.target === modalProcessView) closeProcessView();
+        });
+    }
+    if (btnProcessGuided) {
+        btnProcessGuided.addEventListener("click", () => {
+            if (!currentViewedProcess) return;
+            guidedMode = !guidedMode;
+            if (guidedMode) {
+                const steps = currentViewedProcess.steps || [];
+                const done = loadProcessProgress(currentViewedProcess);
+                const firstPending = steps.findIndex(s => !done.has(s.step_order));
+                guidedStepIndex = firstPending >= 0 ? firstPending : 0;
+            }
+            renderProcessBody();
+        });
+    }
+    if (btnProcessHistory && processViewHistory) {
+        btnProcessHistory.addEventListener("click", () => {
+            if (!currentViewedProcess) return;
+            const nowHidden = processViewHistory.classList.toggle("hidden");
+            if (!nowHidden) {
+                loadProcessHistoryPanel();
+            }
+        });
+    }
+    if (btnProcessResetProgress) {
+        btnProcessResetProgress.addEventListener("click", () => {
+            if (currentViewedProcess) resetProcessProgress(currentViewedProcess);
         });
     }
     if (btnProcessCopyMd) {

@@ -5,28 +5,46 @@
   <title>Amber Capture</title>
   <style>
     body {
-      width: 320px;
+      width: 330px;
       margin: 0;
       padding: 14px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #060709;
-      color: #f8fafc;
+      background-color: #0a0a0b;
+      color: #f2f1ec;
     }
     h2 {
       font-size: 14px;
-      margin: 0 0 10px 0;
+      margin: 0 0 12px 0;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      letter-spacing: -0.01em;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      color: #f2f1ec;
+    }
+    .brand-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #f5a623;
+      box-shadow: 0 0 8px rgba(245, 166, 35, 0.55);
     }
     .badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 10px;
       text-transform: uppercase;
-      background: rgba(99, 102, 241, 0.15);
-      color: #818cf8;
+      letter-spacing: 0.04em;
+      background: rgba(245, 166, 35, 0.14);
+      color: #f5a623;
       padding: 2px 6px;
       border-radius: 4px;
-      border: 1px solid rgba(99, 102, 241, 0.3);
+      border: 1px solid rgba(245, 166, 35, 0.32);
     }
     .form-group {
       margin-bottom: 10px;
@@ -35,53 +53,81 @@
       gap: 4px;
     }
     label {
-      font-size: 11px;
-      color: #94a3b8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      color: #96938c;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
     }
     input, select, textarea {
-      background-color: #0d1117;
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      background-color: #131315;
+      border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 6px;
-      color: #f8fafc;
+      color: #f2f1ec;
       padding: 7px 10px;
       font-size: 12px;
+      font-family: inherit;
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    textarea {
+      resize: vertical;
     }
     input:focus, select:focus, textarea:focus {
-      border-color: #6366f1;
-      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+      border-color: #f5a623;
+      box-shadow: 0 0 0 2px rgba(245, 166, 35, 0.25);
+    }
+    .btn-chat {
+      width: 100%;
+      margin: 4px 0 10px 0;
+      background: rgba(245, 166, 35, 0.1);
+      border: 1px solid rgba(245, 166, 35, 0.35);
+      color: #ffc25c;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-chat:hover {
+      background: rgba(245, 166, 35, 0.2);
+      border-color: rgba(245, 166, 35, 0.55);
+      color: #ffffff;
     }
     .actions {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-top: 14px;
+      margin-top: 12px;
     }
-    button {
-      background: linear-gradient(180deg, #4f46e5 0%, #4338ca 100%);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #ffffff;
+    button[type="submit"] {
+      background: linear-gradient(180deg, #f5a623 0%, #d98a12 100%);
+      border: 1px solid rgba(255, 194, 92, 0.4);
+      color: #0a0a0b;
       padding: 6px 14px;
       border-radius: 6px;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
     }
-    button:hover {
-      background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+    button[type="submit"]:hover {
+      background: linear-gradient(180deg, #ffc25c 0%, #f5a623 100%);
     }
     .link-app {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 11px;
-      color: #818cf8;
+      color: #f5a623;
       text-decoration: none;
     }
     .link-app:hover {
       text-decoration: underline;
+      color: #ffc25c;
     }
     .status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 11px;
       margin-top: 8px;
       text-align: center;
@@ -93,7 +139,7 @@
 </head>
 <body>
   <h2>
-    <span>amber</span>
+    <span class="brand"><span class="brand-dot"></span>amber</span>
     <span class="badge">quick capture</span>
   </h2>
   <form id="popup-form">
@@ -122,6 +168,8 @@
       <label for="pop-tags">Tags</label>
       <input type="text" id="pop-tags" placeholder="e.g. docs, tool, setup">
     </div>
+
+    <button type="button" id="btn-capture-chat" class="btn-chat hidden">Capture Full AI Chat Thread</button>
 
     <div class="actions">
       <a href="http://127.0.0.1:7474" target="_blank" class="link-app">Open Amber ↗</a>

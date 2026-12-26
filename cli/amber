@@ -23,7 +23,7 @@ Usage:
   amber list [options]          List preserved items (alias: ls)
   amber get <id>                Display full item details by ID (alias: info)
   amber delete <id>             Delete item by ID (alias: rm)
-  amber process <subcmd>        Manage structured processes (list/get/create/delete)
+  amber process <subcmd>        Manage structured processes (list/get/create/delete/history/restore)
   amber doc <subcmd>            Import and inspect documents (import/chunks)
   amber reindex [--all]         Backfill missing vector embeddings
   amber export [options]        Export vault records to JSON

@@ -43,6 +43,8 @@ from backend.core.processes import (
     remove_process,
     record_process_use,
     index_process_embedding,
+    list_process_revisions,
+    restore_process_revision,
 )
 from backend.core.retrieval import search_vault
 from backend.core.portability import export_vault_data, import_vault_data
@@ -299,6 +301,7 @@ async def update_process_endpoint(
             replace_steps=req.replace_steps,
             source_item_ids=req.source_item_ids,
             sources=req.sources,
+            change_note=req.change_note,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -324,6 +327,31 @@ async def touch_process_endpoint(process_id: str):
     if not success:
         raise HTTPException(status_code=404, detail="Process not found")
     return {"success": True, "id": process_id}
+
+
+@app.get("/api/processes/{process_id}/revisions")
+async def list_process_revisions_endpoint(process_id: str):
+    proc = get_process(process_id, include_sources=False)
+    if not proc:
+        raise HTTPException(status_code=404, detail="Process not found")
+    revs = list_process_revisions(process_id)
+    return {"process_id": process_id, "count": len(revs), "revisions": revs}
+
+
+@app.post("/api/processes/{process_id}/revisions/{version}/restore")
+async def restore_process_revision_endpoint(
+    process_id: str,
+    version: int,
+    background_tasks: BackgroundTasks,
+):
+    proc = get_process(process_id, include_sources=False)
+    if not proc:
+        raise HTTPException(status_code=404, detail="Process not found")
+    restored = restore_process_revision(process_id, version)
+    if not restored:
+        raise HTTPException(status_code=404, detail=f"Revision v{version} not found")
+    background_tasks.add_task(index_process_embedding, restored["id"])
+    return restored
 
 
 # -----------------------------------------------------------------------------

@@ -30,6 +30,9 @@ from backend.core.processes import (
     record_process_use,
     link_process_source,
     index_process_embedding,
+    list_process_revisions,
+    get_process_revision,
+    restore_process_revision,
 )
 from backend.core.retrieval import search_vault
 from backend.core.portability import export_vault_data, import_vault_data
@@ -61,6 +64,9 @@ __all__ = [
     "record_process_use",
     "link_process_source",
     "index_process_embedding",
+    "list_process_revisions",
+    "get_process_revision",
+    "restore_process_revision",
     "search_vault",
     "export_vault_data",
     "import_vault_data",

@@ -90,6 +90,7 @@ class ProcessUpdateInput(BaseModel):
     replace_steps: bool = False
     source_item_ids: Optional[List[str]] = None
     sources: Optional[List[ProcessSourceInput]] = None
+    change_note: Optional[str] = Field(None, description="Optional revision summary")
 
 
 class ImportItem(BaseModel):
